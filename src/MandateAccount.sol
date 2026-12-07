@@ -10,6 +10,9 @@ import {IValuer} from "./interfaces/IValuer.sol";
 ///         only call allowlisted venue functions, and every call is checked
 ///         against the mandate before and after it runs.
 ///
+///         A call whose post-checks cannot finish (out of gas, or a valuer
+///         reverting without data) is treated as a breach (reason GAS).
+///
 ///         Pre-call policy violations and post-call limit breaches do NOT
 ///         revert the agent's transaction: the offending call is rolled back,
 ///         the account is frozen, and a `Breach` event is persisted on-chain.
@@ -27,6 +30,7 @@ contract MandateAccount {
     bytes32 public constant R_VENUE_CAP = "VENUE_CAP"; // venue exposure above its cap
     bytes32 public constant R_DEPLOYED_CAP = "DEPLOYED_CAP"; // total exposure above maxDeployed
     bytes32 public constant R_OWNER = "OWNER"; // manual freeze
+    bytes32 public constant R_GAS = "GAS"; // post-call checks did not finish (out of gas / empty revert) — F-01
 
     // ──────────────────────────────── types ──────────────────────────────────
     struct Limits {
@@ -139,7 +143,8 @@ contract MandateAccount {
             emit Executed(target, sel, navBefore, navAfter);
             return true;
         } catch (bytes memory err) {
-            bytes32 breachReason = _policyReason(err);
+            // F-01: venue reverts are wrapped in VenueCallFailed, so empty data means the post-call checks never finished.
+            bytes32 breachReason = err.length == 0 ? R_GAS : _policyReason(err);
             if (breachReason != bytes32(0)) {
                 _breach(breachReason, target, sel);
             } else {

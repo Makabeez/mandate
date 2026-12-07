@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Test, Vm} from "forge-std/Test.sol";
 import {MandateAccount} from "../src/MandateAccount.sol";
 import {MandateFactory} from "../src/MandateFactory.sol";
 import {ERC4626Valuer} from "../src/valuers/ERC4626Valuer.sol";
@@ -61,33 +61,67 @@ contract OlympixFindingsTest is Test {
         return m.execute(address(vault), abi.encodeWithSelector(DEPOSIT, amt, address(m)));
     }
 
-    // ── F-01 (Open): agent can starve __run of gas so a breach ends as CallReverted, not a freeze ──
-    function test_F01_outOfGasDodgesBreachFreeze() public {
+    // ── F-01 (Fixed): starving __run of gas can no longer end in a silent, unfrozen failure ──
+    /// Sweeps gas limits around the point where __run runs out of gas in its post-checks.
+    /// (With the pre-fix code this sweep finds a gas limit returning `false`, unfrozen, empty data.)
+    /// Allowed outcomes: freeze; full revert of the agent's tx; or, when the venue call itself
+    /// ran out of gas (nothing executed), CallReverted(VenueCallFailed). The old dodge,
+    /// `false` with empty revert data and no freeze, must never happen.
+    function test_F01_outOfGasNoLongerDodgesFreeze() public {
         vault.setSkim(100); // this deposit breaches LOSS_PER_CALL
         vault.setGasBurn(300_000); // realistic cost of a production vault deposit
         _approve(address(vault), 500 * ONE);
         bytes memory call_ = abi.encodeWithSelector(DEPOSIT, 500 * ONE, address(m));
+        bytes32 callRevertedSig = keccak256("CallReverted(address,bytes4,bytes)");
 
-        uint256 snap = vm.snapshotState();
-        vm.prank(agent);
-        assertFalse(m.execute(address(vault), call_));
-        assertTrue(m.frozen(), "with enough gas the breach freezes");
-        vm.revertToState(snap);
-
-        bool dodged;
+        uint256 venueReverts;
+        uint256 fullReverts;
+        uint256 freezes;
         for (uint256 g = 300_000; g < 700_000; g += 250) {
             uint256 s = vm.snapshotState();
+            vm.recordLogs();
             vm.prank(agent);
             try m.execute{gas: g}(address(vault), call_) returns (bool ok) {
-                if (!ok && !m.frozen()) {
-                    dodged = true;
-                    assertEq(m.nav(), 1_000 * ONE, "funds still safe: call rolled back");
+                assertFalse(ok, "a breaching call never succeeds");
+                Vm.Log[] memory logs = vm.getRecordedLogs();
+                if (!m.frozen()) {
+                    // Allowed only when the venue call itself failed (nothing executed):
+                    // CallReverted carrying VenueCallFailed. The old dodge (empty data) must not appear.
+                    bool venueFailed;
+                    for (uint256 j; j < logs.length; ++j) {
+                        if (logs[j].emitter != address(m) || logs[j].topics[0] != callRevertedSig) continue;
+                        bytes memory err = abi.decode(logs[j].data, (bytes));
+                        assertGt(err.length, 0, "F-01: empty revert data must freeze");
+                        venueFailed = bytes4(err) == MandateAccount.VenueCallFailed.selector;
+                    }
+                    assertTrue(venueFailed, "F-01: an unfrozen failure must be a venue revert");
+                    ++venueReverts;
+                } else {
+                    ++freezes;
                 }
-            } catch {}
+                assertEq(m.nav(), 1_000 * ONE, "call rolled back");
+            } catch {
+                // Whole tx reverted: nothing executed. This is where the old dodge window lands now:
+                // the 1/64 gas left to the catch cannot pay for the GAS freeze, so the tx runs out of gas.
+                ++fullReverts;
+            }
             vm.revertToState(s);
-            if (dodged) break;
         }
-        assertTrue(dodged, "F-01 reproduced: a gas limit exists that avoids the freeze");
+        assertGt(freezes, 0, "with enough gas the breach freezes");
+        assertGt(venueReverts, 0, "sweep covered the venue-out-of-gas case");
+        assertGt(fullReverts, 0, "sweep covered the old dodge window, which now reverts the whole tx");
+    }
+
+    /// Trade-off of the F-01 fix: a valuer that reverts with no data during an agent call freezes the account.
+    function test_F01_emptyRevertValuerFreezesWithGasReason() public {
+        ToggleValuer tv = new ToggleValuer(address(new ERC4626Valuer(address(other), address(usdc))));
+        vm.prank(owner);
+        m.setVenue(address(other), false, 0, address(tv));
+        tv.setBroken(true);
+        vm.expectEmit(true, true, false, true, address(m));
+        emit MandateAccount.Breach(m.R_GAS(), address(usdc), usdc.approve.selector);
+        assertFalse(_approve(address(vault), 100 * ONE));
+        assertTrue(m.frozen());
     }
 
     // ── F-02 (Open): withdraw depends on every valuer; workarounds exist ──

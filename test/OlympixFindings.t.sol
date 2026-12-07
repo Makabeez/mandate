@@ -7,9 +7,10 @@ import {MandateFactory} from "../src/MandateFactory.sol";
 import {ERC4626Valuer} from "../src/valuers/ERC4626Valuer.sol";
 import {MockUSDC, MockVault, ToggleValuer, SpoofValuer} from "./mocks/Mocks.sol";
 
-/// One test (or more) per finding ID from OLYMPIX_SUBMISSION.md.
-/// Fixed findings assert the fix; Open / Accepted-risk findings assert the
-/// current behavior so the risk is reproducible.
+/// Pre-existing suite from an earlier manual review, kept as-is except for names/comments:
+/// tests are renamed to the finding IDs of the current OLYMPIX_SUBMISSION.md.
+/// `test_regress_*` tests guard fixes that were already in the code before this review
+/// (they correspond to no finding in the current report). New tests live in ReviewFindings.t.sol.
 contract OlympixFindingsTest is Test {
     MockUSDC usdc;
     MockVault vault;
@@ -61,13 +62,13 @@ contract OlympixFindingsTest is Test {
         return m.execute(address(vault), abi.encodeWithSelector(DEPOSIT, amt, address(m)));
     }
 
-    // ── F-01 (Fixed): starving __run of gas can no longer end in a silent, unfrozen failure ──
+    // ── regression: starving __run of gas can no longer end in a silent, unfrozen failure ──
     /// Sweeps gas limits around the point where __run runs out of gas in its post-checks.
     /// (With the pre-fix code this sweep finds a gas limit returning `false`, unfrozen, empty data.)
     /// Allowed outcomes: freeze; full revert of the agent's tx; or, when the venue call itself
     /// ran out of gas (nothing executed), CallReverted(VenueCallFailed). The old dodge,
     /// `false` with empty revert data and no freeze, must never happen.
-    function test_F01_outOfGasNoLongerDodgesFreeze() public {
+    function test_regress_outOfGasNoLongerDodgesFreeze() public {
         vault.setSkim(100); // this deposit breaches LOSS_PER_CALL
         vault.setGasBurn(300_000); // realistic cost of a production vault deposit
         _approve(address(vault), 500 * ONE);
@@ -91,10 +92,10 @@ contract OlympixFindingsTest is Test {
                     for (uint256 j; j < logs.length; ++j) {
                         if (logs[j].emitter != address(m) || logs[j].topics[0] != callRevertedSig) continue;
                         bytes memory err = abi.decode(logs[j].data, (bytes));
-                        assertGt(err.length, 0, "F-01: empty revert data must freeze");
+                        assertGt(err.length, 0, "empty revert data must freeze");
                         venueFailed = bytes4(err) == MandateAccount.VenueCallFailed.selector;
                     }
-                    assertTrue(venueFailed, "F-01: an unfrozen failure must be a venue revert");
+                    assertTrue(venueFailed, "an unfrozen failure must be a venue revert");
                     ++venueReverts;
                 } else {
                     ++freezes;
@@ -112,8 +113,8 @@ contract OlympixFindingsTest is Test {
         assertGt(fullReverts, 0, "sweep covered the old dodge window, which now reverts the whole tx");
     }
 
-    /// Trade-off of the F-01 fix: a valuer that reverts with no data during an agent call freezes the account.
-    function test_F01_emptyRevertValuerFreezesWithGasReason() public {
+    /// Trade-off of the gas-starvation fix: a valuer that reverts with no data during an agent call freezes the account.
+    function test_regress_emptyRevertValuerFreezesWithGasReason() public {
         ToggleValuer tv = new ToggleValuer(address(new ERC4626Valuer(address(other), address(usdc))));
         vm.prank(owner);
         m.setVenue(address(other), false, 0, address(tv));
@@ -124,8 +125,8 @@ contract OlympixFindingsTest is Test {
         assertTrue(m.frozen());
     }
 
-    // ── F-02 (Open): withdraw depends on every valuer; workarounds exist ──
-    function test_F02_brokenValuerBlocksWithdraw_workaroundsWork() public {
+    // ── F-01 (Open): withdraw depends on every valuer; workarounds exist ──
+    function test_F01_brokenValuerBlocksWithdraw_workaroundsWork() public {
         address otherValuer = address(new ERC4626Valuer(address(other), address(usdc)));
         ToggleValuer tv = new ToggleValuer(otherValuer);
         vm.prank(owner);
@@ -149,7 +150,7 @@ contract OlympixFindingsTest is Test {
         assertEq(usdc.balanceOf(owner), 200 * ONE);
     }
 
-    // ── F-03 (Fixed): deactivating a venue revokes its USDC allowance ──
+    // ── F-03 (Open; deactivation case mitigated): deactivating a venue revokes its USDC allowance ──
     function test_F03_deactivateVenueRevokesAllowance() public {
         assertTrue(_approve(address(vault), 500 * ONE));
         assertEq(usdc.allowance(address(m), address(vault)), 500 * ONE);
@@ -175,13 +176,13 @@ contract OlympixFindingsTest is Test {
         usdc.transferFrom(address(m), attacker, 1);
     }
 
-    // ── F-04 (Fixed): agent loses the reasoning log at expiry ──
-    function test_F04_noteWorksBeforeExpiry() public {
+    // ── regression: agent loses the reasoning log at expiry ──
+    function test_regress_noteWorksBeforeExpiry() public {
         vm.prank(agent);
         m.note("tag", keccak256("x"), "ipfs://x");
     }
 
-    function test_F04_noteRevertsAfterExpiry() public {
+    function test_regress_noteRevertsAfterExpiry() public {
         vm.warp(block.timestamp + 30 days);
         vm.prank(agent);
         vm.expectRevert(MandateAccount.MandateExpired.selector);
@@ -202,8 +203,8 @@ contract OlympixFindingsTest is Test {
         assertEq(m.venueList().length, 8);
     }
 
-    // ── F-06 (Accepted risk): a transient valuation spike ratchets the HWM via poke() ──
-    function test_F06_transientSpikeRatchetsHwmThenFreezes() public {
+    // ── F-07 (Accepted risk): a transient valuation spike ratchets the HWM via poke() ──
+    function test_F07_transientSpikeRatchetsHwmThenFreezes() public {
         _approve(address(vault), 600 * ONE);
         _deposit(600 * ONE);
         vault.simulateYield(100 * ONE); // transient spike (donation)
@@ -214,8 +215,8 @@ contract OlympixFindingsTest is Test {
         assertTrue(m.frozen());
     }
 
-    // ── F-07 (Accepted risk): a valuer's revert data can spoof a PolicyBreach reason ──
-    function test_F07_valuerCanSpoofBreachReason() public {
+    // ── F-08 (Accepted risk): a valuer's revert data can spoof a PolicyBreach reason ──
+    function test_F08_valuerCanSpoofBreachReason() public {
         SpoofValuer sv = new SpoofValuer();
         vm.prank(owner);
         m.setVenue(address(other), false, 0, address(sv));
@@ -227,8 +228,8 @@ contract OlympixFindingsTest is Test {
         assertTrue(m.frozen());
     }
 
-    // ── F-11 (Accepted risk): moving funds via ownerExecute skips HWM scaling ──
-    function test_F11_ownerExecuteTransferThenPokeFreezes() public {
+    // ── F-12 (Accepted risk): moving funds via ownerExecute skips HWM scaling ──
+    function test_F12_ownerExecuteTransferThenPokeFreezes() public {
         vm.prank(owner);
         m.ownerExecute(address(usdc), 0, abi.encodeWithSelector(usdc.transfer.selector, owner, 100 * ONE));
         m.poke();
@@ -240,8 +241,8 @@ contract OlympixFindingsTest is Test {
         assertEq(m.highWaterMark(), 900 * ONE);
     }
 
-    // ── F-12 (Accepted risk): anyone can index a mandate under any agent address ──
-    function test_F12_factoryIndexSpoofable() public {
+    // ── F-04 (Open): anyone can index a mandate under any agent address ──
+    function test_F04_factoryIndexSpoofable() public {
         MandateAccount.Limits memory l = MandateAccount.Limits({
             maxDeployed: 0, maxDrawdownBps: 0, maxLossPerCallBps: 0, expiry: uint64(block.timestamp + 1)
         });
@@ -250,8 +251,8 @@ contract OlympixFindingsTest is Test {
         assertEq(factory.mandatesRunBy(agent).length, 2);
     }
 
-    // ── F-21 (Fixed): factory rejects a zero USDC address ──
-    function test_F21_factoryRejectsZeroUsdc() public {
+    // ── regression: factory rejects a zero USDC address ──
+    function test_regress_factoryRejectsZeroUsdc() public {
         vm.expectRevert(MandateFactory.ZeroAddress.selector);
         new MandateFactory(address(0));
     }

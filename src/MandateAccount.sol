@@ -30,7 +30,7 @@ contract MandateAccount {
     bytes32 public constant R_VENUE_CAP = "VENUE_CAP"; // venue exposure above its cap
     bytes32 public constant R_DEPLOYED_CAP = "DEPLOYED_CAP"; // total exposure above maxDeployed
     bytes32 public constant R_OWNER = "OWNER"; // manual freeze
-    bytes32 public constant R_GAS = "GAS"; // post-call checks did not finish (out of gas / empty revert) — F-01
+    bytes32 public constant R_GAS = "GAS"; // post-call checks did not finish (out of gas / empty revert)
 
     // ──────────────────────────────── types ──────────────────────────────────
     struct Limits {
@@ -92,6 +92,7 @@ contract MandateAccount {
     error BadLimits();
     error TooManyVenues();
     error ZeroAddress();
+    error NotAContract();
     error TransferFailed();
     error ApproveFailed();
     error InsufficientIdle();
@@ -112,6 +113,8 @@ contract MandateAccount {
 
     constructor(address usdc_, address owner_, address agent_, Limits memory limits_) {
         if (usdc_ == address(0) || owner_ == address(0)) revert ZeroAddress();
+        // F-02: a USDC address with no code would make every balance read and transfer revert.
+        if (usdc_.code.length == 0) revert NotAContract();
         usdc = IERC20(usdc_);
         factory = msg.sender;
         owner = owner_;
@@ -143,7 +146,7 @@ contract MandateAccount {
             emit Executed(target, sel, navBefore, navAfter);
             return true;
         } catch (bytes memory err) {
-            // F-01: venue reverts are wrapped in VenueCallFailed, so empty data means the post-call checks never finished.
+            // venue reverts are wrapped in VenueCallFailed, so empty data means the post-call checks never finished.
             bytes32 breachReason = err.length == 0 ? R_GAS : _policyReason(err);
             if (breachReason != bytes32(0)) {
                 _breach(breachReason, target, sel);
@@ -157,7 +160,7 @@ contract MandateAccount {
     /// @notice Agent reasoning log: hash of the decision + pointer to full text.
     function note(bytes32 tag, bytes32 contentHash, string calldata uri) external {
         if (msg.sender != agent) revert NotAgent();
-        // F-04: the agent loses all rights at expiry, including the reasoning log.
+        // the agent loses all rights at expiry, including the reasoning log.
         if (block.timestamp >= limits.expiry) revert MandateExpired();
         emit Note(tag, contentHash, uri);
     }
@@ -169,7 +172,7 @@ contract MandateAccount {
 
         uint256 n = _venueList.length;
         uint256[] memory before = new uint256[](n);
-        uint256 deployedBefore = 0; // F-19: explicit init
+        uint256 deployedBefore = 0;
         for (uint256 i; i < n; ++i) {
             before[i] = venues[_venueList[i]].valuer.valueOf(address(this));
             deployedBefore += before[i];
@@ -179,7 +182,7 @@ contract MandateAccount {
         (bool ok, bytes memory ret) = target.call(data);
         if (!ok) revert VenueCallFailed(ret);
 
-        uint256 dep = 0; // F-19: explicit init
+        uint256 dep = 0;
         for (uint256 i; i < n; ++i) {
             Venue storage v = venues[_venueList[i]];
             uint256 val = v.valuer.valueOf(address(this));
@@ -275,17 +278,22 @@ contract MandateAccount {
 
     function setVenue(address venue, bool active, uint128 cap, address valuer) external onlyOwner {
         if (venue == address(0) || venue == address(usdc) || venue == address(this)) revert ZeroAddress();
+        // F-29: an active venue must be a contract; a call to a codeless address "succeeds" without doing anything.
+        // Deactivation stays possible for any address so the owner can always revoke.
+        if (active && venue.code.length == 0) revert NotAContract();
         Venue storage v = venues[venue];
         if (address(v.valuer) == address(0)) {
             if (valuer == address(0)) revert ZeroAddress();
             if (_venueList.length >= MAX_VENUES) revert TooManyVenues();
             _venueList.push(venue);
         }
+        // F-02: a valuer with no code would make every NAV read (withdraw, poke, execute) revert.
+        if (valuer != address(0) && valuer.code.length == 0) revert NotAContract();
         v.active = active;
         v.cap = cap;
         if (valuer != address(0)) v.valuer = IValuer(valuer);
         emit VenueSet(venue, active, cap, address(v.valuer));
-        // F-03: a deactivated venue must not keep a USDC allowance the agent granted earlier.
+        // (partial mitigation for F-03) a deactivated venue must not keep a USDC allowance the agent granted earlier.
         if (!active && usdc.allowance(address(this), venue) != 0) {
             if (!usdc.approve(venue, 0)) revert ApproveFailed();
         }
@@ -322,7 +330,10 @@ contract MandateAccount {
         // USDC: the agent may only approve an active venue, up to that venue's cap.
         if (target == address(usdc)) {
             if (sel != IERC20.approve.selector || data.length < 68) return R_BAD_APPROVE;
-            address spender = _argAddress(data, 0);
+            bytes32 spenderWord = _word(data, 0);
+            address spender = address(uint160(uint256(spenderWord)));
+            // F-06: reject a spender word with dirty upper bits, so the policy and the token read the same address.
+            if (bytes32(uint256(uint160(spender))) != spenderWord) return R_BAD_APPROVE;
             uint256 amount = uint256(_word(data, 1));
             Venue storage v = venues[spender];
             if (!v.active || amount > v.cap) return R_BAD_APPROVE;
@@ -379,10 +390,6 @@ contract MandateAccount {
     function _word(bytes calldata data, uint256 i) internal pure returns (bytes32) {
         uint256 off = 4 + 32 * i;
         return bytes32(data[off:off + 32]);
-    }
-
-    function _argAddress(bytes calldata data, uint256 i) internal pure returns (address) {
-        return address(uint160(uint256(_word(data, i))));
     }
 
     receive() external payable {}

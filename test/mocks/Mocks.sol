@@ -161,3 +161,43 @@ contract SpoofValuer {
         return 0;
     }
 }
+
+/// A venue that calls back into the account while the account is mid-`execute` — F-16, F-18, F-19.
+/// `deposit(uint256,address)` matches the allowlisted selector used in the tests.
+contract ReentrantVenue {
+    address public target;
+    bytes public payload;
+
+    function arm(address t, bytes calldata p) external {
+        target = t;
+        payload = p;
+    }
+
+    function deposit(uint256, address) external {
+        (bool ok, bytes memory r) = target.call(payload);
+        if (!ok) {
+            assembly {
+                revert(add(r, 32), mload(r))
+            }
+        }
+    }
+}
+
+/// A valuer that reverts with a 36-byte error whose selector is NOT PolicyBreach — F-28.
+contract PanicValuer {
+    bool public armed;
+
+    function arm() external {
+        armed = true;
+    }
+
+    function valueOf(address) external view returns (uint256) {
+        if (armed) {
+            bytes memory e = abi.encodeWithSignature("Panic(uint256)", uint256(0x11));
+            assembly {
+                revert(add(e, 32), mload(e))
+            }
+        }
+        return 0;
+    }
+}

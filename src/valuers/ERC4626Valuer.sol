@@ -14,8 +14,11 @@ contract ERC4626Valuer is IValuer {
     IERC4626View public immutable vault;
 
     error WrongAsset();
+    error NotAContract();
 
     constructor(address vault_, address usdc) {
+        // F-02: fail with a clear error instead of an empty revert from the `asset()` call.
+        if (vault_.code.length == 0) revert NotAContract();
         vault = IERC4626View(vault_);
         if (vault.asset() != usdc) revert WrongAsset();
     }

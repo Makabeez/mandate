@@ -1,16 +1,17 @@
-# Mandate — Olympix pre-audit submission
+# Mandate: Olympix pre-audit review
 
 ## 1. Summary
 
 | Field | Value |
 |---|---|
-| Project | Mandate (github.com/Makabeez/mandate), AI-agent USDC accounts with on-chain limits on Arc |
-| Commit reviewed | `e689ddc` (main) |
+| Project | Mandate (github.com/Makabeez/mandate): USDC accounts operated by an AI agent under on-chain limits |
+| Source reviewed | branch `olympix-review`, commit `d7241215aff9215b185d2b48bc9545bd9a377d82` (starting point; its code is the "before" state) |
 | Date | 2026-12-07 |
-| Review level | Max: Critical, High, Medium, Low (+ Informational) |
+| Review level | Max (Critical, High, Medium, Low, plus Informational) |
 | Solidity compiler | 0.8.30 (`foundry.toml`: evm_version cancun, optimizer on, 200 runs) |
-| Tooling | Slither 0.11.6 (102 detectors), Foundry forge 1.5.1-stable |
-| Result | 0 Critical, 0 High, 2 Medium, 4 Low, 22 Informational (28 total). 6 Fixed, 3 Open, 14 Accepted risk, 5 False positive |
+| Tooling | Slither 0.11.6 (102 detectors), Foundry forge 1.7.1 |
+| Scope | Every production contract under `src/` (6 files). Excluded: `test/`, `script/`, `lib/`, `broadcast/`, `agent/`, `app/`, `aomi/` |
+| Result | 29 findings: 0 Critical, 1 High, 3 Medium, 12 Low, 13 Informational, as rated by the reviewer or Slither. After triage, the only confirmed Medium is F-01; the High (F-16) and two Medium (F-17, F-18) are Slither false positives. 3 Fixed, 5 Open, 15 Accepted risk, 6 False positive |
 
 Line numbers in this document refer to the files **after** the fixes.
 
@@ -18,117 +19,153 @@ Line numbers in this document refer to the files **after** the fixes.
 
 | Path | SHA-256 before review | SHA-256 after fixes |
 |---|---|---|
-| `src/MandateAccount.sol` | `c775a5f853bed4a5f6adb6c3bc2b84bd7c8378d16d4efec127b0300eabc10b50` | `f68642be8e79284ef78e3541e411326856f1827c3407dec14249fd65290988c9` |
-| `src/MandateFactory.sol` | `19642db84cc3f52a753a064c6811e2035d199e8e4328fde8848b5706fea46ede` | `8f6bf1274e36b06e1510dfbc0b40113ffa8b1b8794b907356cacbc0eb6d06ef6` |
-| `src/valuers/ERC4626Valuer.sol` | `f621340dbe3dfed39071cc64f279d7ecccac88d66bcf0b813ed1016a0d0a8f64` | `f621340dbe3dfed39071cc64f279d7ecccac88d66bcf0b813ed1016a0d0a8f64` (unchanged) |
-| `src/valuers/BalanceValuer.sol` | `0f2cb4e4d508b9e443cb9540f607955099a9189a4459ed8419b6ad6a663e9ec8` | `0f2cb4e4d508b9e443cb9540f607955099a9189a4459ed8419b6ad6a663e9ec8` (unchanged) |
+| `src/MandateAccount.sol` | `f68642be8e79284ef78e3541e411326856f1827c3407dec14249fd65290988c9` | `d41dc3fa6ecd133fa5164cde16f045cfc85c2dcc29feea2ab746241a800714b4` |
+| `src/MandateFactory.sol` | `8f6bf1274e36b06e1510dfbc0b40113ffa8b1b8794b907356cacbc0eb6d06ef6` | `4910c373156d3e254ae4d80f27edd09a62ed125c8ba88e7b9844b2e40af2a513` |
+| `src/valuers/BalanceValuer.sol` | `0f2cb4e4d508b9e443cb9540f607955099a9189a4459ed8419b6ad6a663e9ec8` | `8ec06bc64e0ee3e0424e84067d39ca759a6486d3465538bf244ba3649500a41d` |
+| `src/valuers/ERC4626Valuer.sol` | `f621340dbe3dfed39071cc64f279d7ecccac88d66bcf0b813ed1016a0d0a8f64` | `bcc8b8953e353ab616e5d604d8a0adb2fb2d1787535cf252078ecfe847bfc7e1` |
 | `src/interfaces/IValuer.sol` | `d929ba1c39970da1498ece598778d69aee00eaa23ac721b1a634dc5f5a4af249` | `d929ba1c39970da1498ece598778d69aee00eaa23ac721b1a634dc5f5a4af249` (unchanged) |
 | `src/interfaces/IERC20.sol` | `fd2093857ec672cbeda4c276a287f4015201ab574feef714583a9dd1301cabe8` | `fd2093857ec672cbeda4c276a287f4015201ab574feef714583a9dd1301cabe8` (unchanged) |
 
 ### Behavior changes made by the fixes
 
-- **F-01:** when `__run` fails with empty revert data (its post-call checks did not finish: out of gas, or a valuer reverting with no data), `execute` now freezes the account with the new reason `R_GAS = "GAS"` instead of logging `CallReverted`. If the agent leaves too little gas for the freeze, its whole transaction reverts. Either way, a silent unfrozen `false` is no longer possible. Venue reverts are unchanged: still `CallReverted(VenueCallFailed)`, no freeze.
-- **F-03:** `setVenue(venue, active=false, …)` now resets the account's USDC allowance to `venue` to 0 (new error `ApproveFailed`). Updates to an active venue leave its allowance alone.
-- **F-04:** `note()` reverts with `MandateExpired` once `block.timestamp >= limits.expiry`. It still works while the account is frozen.
-- **F-21:** `MandateFactory` constructor reverts with `ZeroAddress` if `usdc_ == address(0)`.
-- **F-28:** `VenueSet` is now emitted before the external USDC call in `setVenue`. Nothing observable changes.
-- **F-19:** explicit `= 0` initialisation. No behavior change.
-
-**Deployment note:** the contracts live on Arc mainnet (MandateFactory `0xb3F362850E04aD6e9147698Cc1EdbcB8891f307e`, MandateAccount `0xEa08f2195ae9f29079a4cb6aFB05238949576d57`) were compiled from the **pre-fix** code (`e689ddc`). The fixes above are not on-chain. See Open items.
+- **F-02:** `MandateFactory`, `MandateAccount`, `BalanceValuer` and `ERC4626Valuer` constructors, and `setVenue` (for the valuer), now revert with the new error `NotAContract()` when the given address has no code. A zero USDC address still reverts with `ZeroAddress` first. Previously such inputs were accepted and produced a broken deployment or valuer.
+- **F-29:** `setVenue(venue, active = true, ...)` now reverts with `NotAContract()` if `venue` has no code. Deactivating a venue (`active = false`) still works for any address, so the owner can always revoke.
+- **F-06:** an agent `approve` on USDC whose spender word has non-zero upper 96 bits is now a breach (`BAD_APPROVE`, account frozen). Before, the policy read only the low 160 bits.
+- **No behavior change:** old finding tags were removed from source comments (they would clash with the numbering in this report), and the unused internal helper `_argAddress` was deleted.
+- **ABI note:** the new `NotAContract` error exists in four contracts. The JSON files under `abi/` were out of scope and were not regenerated.
+- **Script note:** `script/Deploy.s.sol` passes a USDC address to the factory; on a chain where that address has no code, the deploy now reverts (intended, see F-02).
 
 ## 2. Findings
 
+IDs were assigned after the first review and first Slither run (F-01 to F-27). F-28 and F-29 were raised by the second review round. Slither found the same 26 results before and after the fixes (no new detector output), so no Slither finding was added later.
+
 | ID | Severity | Source | Title | File:line | Status | Fix / reason |
 |---|---|---|---|---|---|---|
-| F-01 | Medium | review | The agent can avoid the breach freeze by starving `__run` of gas | `src/MandateAccount.sol:141-154` | Fixed | Empty revert data from `__run` (only possible when the post-checks did not finish, because venue reverts are wrapped in `VenueCallFailed`) now freezes with reason `GAS`. If the catch can't afford the freeze, the whole agent transaction reverts. |
-| F-02 | Medium | review | `withdraw` depends on every venue's valuer; one reverting valuer blocks it | `src/MandateAccount.sol:223-231`, `:345-351` | Open | `withdraw` calls `_navAndDeployed()`, which calls every valuer, so the documented "always available" property fails. Two workarounds exist: `ownerExecute(usdc.transfer)`, or swap the valuer with `setVenue`. A real fix changes how the HWM is handled (see §4). |
-| F-03 | Low | review | A deactivated venue keeps the USDC allowance the agent granted it | `src/MandateAccount.sol:276-292` | Fixed | `setVenue(…, active=false, …)` now resets the allowance to 0. |
-| F-04 | Low | review | The agent can still call `note()` after expiry | `src/MandateAccount.sol:158-163` | Fixed | `note()` now enforces `limits.expiry`, matching "agent loses all rights at this timestamp". |
-| F-05 | Low | review | Venue slots are permanent: 8 per account, ever | `src/MandateAccount.sol:276-284` | Open | Deactivating a venue does not free its slot, and the valuer is still called on every NAV read. Freeing slots means adding a removal feature (see §4). |
-| F-06 | Low | review | A short-lived valuation spike can ratchet the HWM through `poke()`, then trip a freeze | `src/MandateAccount.sol:203-212` | Accepted risk | `poke` is permissionless and reads spot valuer prices. The worst case is a griefing freeze; funds cannot leave. The owner can unfreeze. Mitigate by allowlisting only venues whose price is hard to move. |
-| F-07 | Informational | review | A valuer's revert data can fake a `PolicyBreach` reason | `src/MandateAccount.sol:363-371` | Accepted risk | Valuer reverts inside `__run` bubble up unwrapped. A 36-byte `PolicyBreach(x)` freezes the account with a misleading reason. Only the owner sets valuers, so they are trusted. |
-| F-08 | Informational | review | `ERC4626Valuer` uses `convertToAssets`, which can overstate what is actually redeemable | `src/valuers/ERC4626Valuer.sol:24` | Accepted risk | The value ignores withdrawal fees and liquidity limits. It is kept on purpose so NAV stays stable; noted in the docs. |
-| F-09 | Informational | review | `selfArgMask` checks only the first 8 static ABI words | `src/MandateAccount.sol:336-342` | Accepted risk | Dynamic or packed recipient arguments are not checked. The owner must allowlist only selectors whose recipient is a static word. |
-| F-10 | Informational | review | `maxLossPerCallBps = 0` plus ERC-4626 rounding makes in-policy deposits breach | `src/MandateAccount.sol:195`, `:374` | Accepted risk | Losing 1 wei to rounding counts as a loss. Configuration guidance: use ≥ 1 bps. |
-| F-11 | Informational | review | Moving funds out through `ownerExecute` skips HWM scaling, so the next `poke` freezes | `src/MandateAccount.sol:235-244` | Accepted risk | Documented on purpose (NatSpec: use `resetHighWaterMark`). |
-| F-12 | Informational | review | Anyone can list a mandate under any agent address in the factory index | `src/MandateFactory.sol:25-31` | Accepted risk | Only affects the off-chain leaderboard, not funds. Indexers should check that the agent has acted. |
-| F-13 | Informational | review | Unbounded return-data copy from the venue call (return bomb) | `src/MandateAccount.sol:179-180` | Accepted risk | Only costs the agent's own gas, and venues are owner-allowlisted. |
-| F-14 | Informational | Slither | reentrancy-balance: `navBefore` reused after `target.call` | `src/MandateAccount.sol:177,195` | False positive | The snapshot is intentional: it is the "before" side of the loss-per-call delta. Reentry is blocked by `nonReentrant` and by `__run`'s `msg.sender == this` check. |
-| F-15 | Informational | Slither | incorrect-equality: `navBefore == 0` | `src/MandateAccount.sol:229` | False positive | Guards against division by zero; it is not used to decide anything. |
-| F-16 | Informational | Slither | reentrancy-no-eth: `frozen` written after `this.__run` | `src/MandateAccount.sol:141-154` | False positive | The self-call is to the same contract. `execute`/`poke` hold the lock, and `freeze`/`unfreeze` are owner-only. |
-| F-17 | Informational | Slither | reentrancy-benign in `deposit`, `execute`, `withdraw` | `src/MandateAccount.sol:216-220`, `:142`, `:229` | False positive | All three are `nonReentrant` and only call trusted USDC or the contract itself. |
-| F-18 | Informational | Slither | calls-loop: valuer calls in loops | `src/MandateAccount.sol:174,185,348` | Accepted risk | Bounded by `MAX_VENUES = 8`. Liveness risk tracked as F-02. |
-| F-19 | Informational | Slither | uninitialized-local: `dep`, `deployedBefore` | `src/MandateAccount.sol:172,182` | Fixed | Explicit `= 0`. |
-| F-20 | Informational | Slither | missing-zero-check: `agent_` in the constructor and `setAgent` | `src/MandateAccount.sol:118,268` | Accepted risk | Intended: a zero agent disables the agent. |
-| F-21 | Informational | Slither | missing-zero-check: `usdc_` in the `MandateFactory` constructor | `src/MandateFactory.sol:19-23` | Fixed | Reverts with `ZeroAddress`. |
-| F-22 | Informational | Slither | missing-zero-check: `target` in `__run` and `ownerExecute` | `src/MandateAccount.sol:179,241` | False positive | `__run` targets must be active venues (`setVenue` rejects zero). `ownerExecute` is the owner's unrestricted escape hatch. |
-| F-23 | Informational | Slither | timestamp comparisons (expiry) | `src/MandateAccount.sol:131,161,374` | Accepted risk | Expiry works at day scale, so validator timestamp drift doesn't matter. |
-| F-24 | Informational | Slither | inline assembly in `_policyReason` | `src/MandateAccount.sol:363-371` | Accepted risk | Reviewed: reads selector and word 1 of a 36-byte buffer only after a length check. Correct. |
-| F-25 | Informational | Slither | low-level calls | `src/MandateAccount.sol:179,241` | Accepted risk | Required by the design (generic venue calls and the escape hatch). Success is always checked. |
-| F-26 | Informational | Slither | naming: `__run` is not mixedCase | `src/MandateAccount.sol:167` | Accepted risk | The name deliberately marks an internal-only entry point. |
-| F-27 | Informational | Slither | immutable-states: `owner` could be `immutable` | `src/MandateAccount.sol:58` | Open | There is no ownership transfer, so `owner` never changes. Decide between making it immutable and adding a two-step transfer (needed for a Safe owner). |
-| F-28 | Informational | Slither (re-run) | reentrancy-events/benign in `setVenue`, introduced by the F-03 fix | `src/MandateAccount.sol:287-291` | Fixed | `VenueSet` is now emitted before the USDC `approve` call (checks-effects-interactions). |
+| F-01 | Medium | review | A failing venue valuer blocks `withdraw`, `unfreeze` and `resetHighWaterMark` | `src/MandateAccount.sol:226-234`, `:257-268`, `:356-362` | Open | These functions value every venue first. Workarounds exist (`ownerExecute(usdc.transfer)`, or swap the valuer with `setVenue`). A real fix has to define how the HWM behaves when a valuer fails: owner decision (section 4). |
+| F-02 | Low | review | USDC, valuer, receipt and vault addresses were not checked for code (reviewer rated Medium; lowered because it needs a deployer or owner mistake) | `src/MandateAccount.sol:117`, `:291`; `src/MandateFactory.sol:24`; `src/valuers/BalanceValuer.sol:16`; `src/valuers/ERC4626Valuer.sol:21` | Fixed | Codeless addresses now revert with `NotAContract`. A valuer with no code would have made every NAV read revert; an immutable codeless receipt could never be corrected. |
+| F-03 | Low | review | Venue USDC allowances survive `freeze`, `setAgent` and expiry | `src/MandateAccount.sol:131-136`, `:249-252`, `:270-273`, `:296-299` | Open | Only deactivating a venue revokes its allowance. Revoking on freeze or `setAgent` changes how the account behaves on unfreeze: owner decision (section 4). Re-raised by the second review round. |
+| F-04 | Low | review | The factory's per-agent index goes stale after `setAgent`, and anyone can list a mandate under any agent | `src/MandateFactory.sol:28-35`, `:45-47`; `src/MandateAccount.sol:270-273` | Open | Keeping the index in sync needs the account to call the factory, which is a new feature. Funds are not affected. Decision in section 4. |
+| F-05 | Low | review | Venue slots are permanent: 8 per account for life, and deactivated venues are still valued on every NAV read | `src/MandateAccount.sol:285-289` | Open | Freeing a slot means adding a venue-removal function (new feature). Decision in section 4. |
+| F-06 | Informational | review | `approve` policy ignored the upper bits of the spender word, so policy and token could read different addresses | `src/MandateAccount.sol:333-336` | Fixed | A spender word that is not a clean address now returns `BAD_APPROVE`. |
+| F-07 | Low | review | A short-lived valuation spike (donation or flash-loan price push) can ratchet the HWM through the permissionless `poke()`, then trip a freeze | `src/MandateAccount.sol:206-215`; `src/valuers/ERC4626Valuer.sol:27` | Accepted risk | Worst case is a griefing freeze that the owner can undo; funds cannot leave. Mitigation is choosing venues whose share price is hard to move. |
+| F-08 | Informational | review | Revert data from a valuer that looks like `PolicyBreach(x)` freezes the account with a misleading reason | `src/MandateAccount.sol:150`, `:374-382` | Accepted risk | Valuers are set by the owner and trusted. The freeze itself is safe. |
+| F-09 | Informational | review | `ERC4626Valuer` uses `convertToAssets`, which can overstate what is redeemable now (fees, liquidity) | `src/valuers/ERC4626Valuer.sol:27` | Accepted risk | Chosen so NAV stays stable. Pick vaults without exit fees or liquidity gates. |
+| F-10 | Informational | review | `selfArgMask` guards only the first 8 static ABI words | `src/MandateAccount.sol:347-352` | Accepted risk | A venue function with its recipient in a later or dynamic position cannot be guarded. The owner must allowlist only selectors whose recipient is in a static word 0 to 7. |
+| F-11 | Informational | review | `maxLossPerCallBps = 0` plus vault rounding makes honest deposits breach | `src/MandateAccount.sol:198`, `:385` | Accepted risk | A rounding loss of 1 to 2 wei counts as a loss. Configure at least 1 bps. |
+| F-12 | Informational | review | `ownerExecute` moves funds without scaling the HWM (on Arc it can also send native USDC via `value`) | `src/MandateAccount.sol:238-247` | Accepted risk | Intended owner escape hatch. After use, the next `poke` freezes unless the owner calls `unfreeze` or `resetHighWaterMark`. |
+| F-13 | Informational | review | USDC sent straight to the account (not via `deposit`) does not raise the HWM, so drawdown protection can start at zero | `src/MandateAccount.sol:219-224`, `:206-215` | Accepted risk | Fund through `deposit`, or call `poke()` after a direct transfer. |
+| F-14 | Informational | review | The venue call copies unbounded return data into memory (return bomb) | `src/MandateAccount.sol:182-183` | Accepted risk | It only costs the agent's own gas, and venues are owner-allowlisted. |
+| F-15 | Informational | review | Custom errors such as `BadLimits`, `InsufficientIdle`, `WrongAsset` carry no context arguments (reviewer rated Low; no security impact) | `src/MandateAccount.sol:92-100`; `src/valuers/ERC4626Valuer.sol:16` | Accepted risk | Changing error signatures would break off-chain decoders and the JSON in `abi/`. Diagnostics only. |
+| F-16 | High | Slither | reentrancy-balance: `navBefore` is reused after `target.call` in `__run` | `src/MandateAccount.sol:177`, `:182`, `:198` | False positive | The snapshot is the "before" side of the loss-per-call check. Re-entry is blocked: `execute` holds the lock and `__run` only accepts calls from the account itself. |
+| F-17 | Medium | Slither | incorrect-equality: `navBefore == 0` in `withdraw` | `src/MandateAccount.sol:232` | False positive | The comparison only avoids a division by zero. |
+| F-18 | Medium | Slither | reentrancy-no-eth: `execute` writes state after `this.__run` | `src/MandateAccount.sol:131-158` | False positive | The call is to the same contract and `execute` is `nonReentrant`. |
+| F-19 | Low | Slither | reentrancy-benign in `deposit`, `execute` and `withdraw` | `src/MandateAccount.sol:219-224`, `:145`, `:226-234` | False positive | All three are `nonReentrant` and call only USDC or the contract itself. |
+| F-20 | Low | Slither | missing-zero-check: `agent_` in the constructor and `setAgent` | `src/MandateAccount.sol:121`, `:270-273` | Accepted risk | Intended: a zero agent disables the agent. |
+| F-21 | Low | Slither | missing-zero-check: `target` in `__run` and `ownerExecute` | `src/MandateAccount.sol:170`, `:182`, `:238-244` | False positive | An agent call to a zero target is blocked by policy (`NOT_ALLOWED`) before `__run`. `ownerExecute` is the owner's unrestricted hatch. |
+| F-22 | Low | Slither | calls-loop: valuer calls inside loops | `src/MandateAccount.sol:177`, `:188`, `:359` | Accepted risk | Bounded by `MAX_VENUES = 8`. The liveness risk is tracked as F-01. |
+| F-23 | Low | Slither | timestamp comparisons (expiry) | `src/MandateAccount.sol:134`, `:164`, `:385` | Accepted risk | Expiry works at day scale; block timestamp drift does not matter. |
+| F-24 | Informational | Slither | inline assembly in `_policyReason` | `src/MandateAccount.sol:374-382` | Accepted risk | Reviewed: reads the selector and one word of a 36-byte buffer, only after a length check, and returns zero on a selector mismatch. |
+| F-25 | Informational | Slither | low-level calls | `src/MandateAccount.sol:182`, `:244` | Accepted risk | Needed for generic venue calls and the escape hatch. Success is always checked. |
+| F-26 | Informational | Slither | naming-convention: `__run` is not mixedCase | `src/MandateAccount.sol:170` | Accepted risk | The name marks an internal-only entry point. Renaming changes the ABI. |
+| F-27 | Informational | Slither | immutable-states: `owner` could be `immutable` (Slither rates it Optimization) | `src/MandateAccount.sol:58` | Open | There is no ownership transfer today. Choose between `immutable` and a two-step transfer (section 4). |
+| F-28 | Low | review (round 2) | `_policyReason` supposedly returns a reason for a 36-byte error that is not `PolicyBreach` | `src/MandateAccount.sol:374-382` | False positive | The function returns `bytes32(0)` explicitly on a selector mismatch. A valuer reverting with `Panic(0x11)` gives `CallReverted` and no freeze (tested). |
+| F-29 | Low | review (round 2) | `setVenue` accepted a venue address with no code, so `execute` reported success for a call that did nothing | `src/MandateAccount.sol:283` | Fixed | Activating a venue with no code now reverts with `NotAContract`. Deactivation stays possible for any address. |
 
 ## 3. Tests
 
-**Command** (from the repo root, default profile, fuzz runs = 512):
+**Command** (project root, default profile, 512 fuzz runs): `forge test`
 
-```
-forge test
-```
-
-**Result:** 38 passed, 0 failed, 0 skipped (2 suites).
+**Result:** 63 passed, 0 failed, 0 skipped (3 suites).
 
 **Test files**
 
-- `test/MandateAccount.t.sol`: existing suite, 24 tests, unchanged. Regression check for all fixes.
-- `test/OlympixFindings.t.sol`: new suite, 14 tests, one or more per finding.
-- `test/mocks/Mocks.sol`: mocks extended with `ToggleValuer` (F-02), `SpoofValuer` (F-07) and `MockVault.setGasBurn` (F-01, simulates a gas-heavy production vault deposit). The default behavior of the existing mocks is unchanged.
+- `test/MandateAccount.t.sol`: existing suite, 24 tests, unchanged (regression check for every fix).
+- `test/OlympixFindings.t.sol`: existing suite, 14 tests, all still passing. Only names and comments changed: tests that match a finding in this report carry its ID, and `test_regress_*` tests guard fixes that were already in the starting code (gas starvation, `note` after expiry, zero-USDC factory) and match no finding here.
+- `test/ReviewFindings.t.sol`: new suite, 25 tests.
+- `test/mocks/Mocks.sol`: added `ReentrantVenue` and `PanicValuer`. Existing mocks unchanged.
 
 | Test | Finding IDs | What it shows |
 |---|---|---|
-| `test_F01_outOfGasNoLongerDodgesFreeze` | F-01 | Sweeps 1,600 gas limits on a breaching call through a 300k-gas venue. Every outcome is a freeze, a full revert, or a venue revert (`VenueCallFailed`); never `false` with empty data and no freeze. Against the pre-fix code, the same sweep found the dodge |
-| `test_F01_emptyRevertValuerFreezesWithGasReason` | F-01 | A valuer reverting with no data during an agent call freezes with `Breach("GAS")` (the trade-off of the fix) |
-| `test_F02_brokenValuerBlocksWithdraw_workaroundsWork` | F-02, F-18 | Reverting valuer → `withdraw` reverts; `ownerExecute` transfer and valuer swap both recover funds |
-| `test_F03_deactivateVenueRevokesAllowance` | F-03, F-28 | Allowance goes to 0 on deactivation |
-| `test_F03_activeVenueUpdateKeepsAllowance` | F-03 | Updating an active venue does not touch the allowance |
-| `test_F03_revokedVenueCannotPull` | F-03 | A deactivated venue can no longer `transferFrom` the account |
-| `test_F04_noteWorksBeforeExpiry` | F-04 | `note` works before expiry |
-| `test_F04_noteRevertsAfterExpiry` | F-04, F-23 | `note` reverts `MandateExpired` at expiry |
-| `test_F05_venueSlotsNeverFreed` | F-05 | 9th venue reverts `TooManyVenues` even after a deactivation |
-| `test_F06_transientSpikeRatchetsHwmThenFreezes` | F-06 | Permissionless `poke` ratchets the HWM on a spike, then freezes when it unwinds |
-| `test_F07_valuerCanSpoofBreachReason` | F-07 | Valuer revert data produces a `Breach("DRAWDOWN")` event |
-| `test_F11_ownerExecuteTransferThenPokeFreezes` | F-11 | Raw transfer out → `poke` freezes; `unfreeze` rebases the HWM |
-| `test_F12_factoryIndexSpoofable` | F-12 | A third party adds an entry to `mandatesRunBy(agent)` |
-| `test_F21_factoryRejectsZeroUsdc` | F-21 | Factory constructor reverts `ZeroAddress` |
-| `MandateAccount.t.sol` (24 tests incl. 2 fuzz) | F-14, F-16, F-17, F-19, F-22, F-24 | Existing theft, limit, reentrancy-guard and access-control tests still pass after the fixes (regression check) |
+| `test_F01_brokenValuerBlocksWithdraw_workaroundsWork` | F-01, F-22 | A reverting valuer blocks `withdraw`; `ownerExecute` and a valuer swap recover funds |
+| `test_F01_brokenValuerBlocksUnfreezeAndReset_freezeStillWorks` | F-01 | `unfreeze` and `resetHighWaterMark` also revert; `freeze` still works |
+| `test_F02_factoryRejectsCodelessUsdc`, `test_F02_accountRejectsCodelessUsdc` | F-02 | Constructors revert with `NotAContract` |
+| `test_F02_setVenueRejectsCodelessValuer` | F-02 | New venue and valuer swap with a codeless valuer revert; state unchanged |
+| `test_F02_valuersRejectCodelessAddresses` | F-02 | `BalanceValuer` and `ERC4626Valuer` reject codeless inputs; valid input still works |
+| `test_F03_allowanceSurvivesFreezeAgentChangeAndExpiry` | F-03 | After freeze, `setAgent` and expiry, a venue can still pull its allowance |
+| `test_F03_deactivateVenueRevokesAllowance`, `test_F03_activeVenueUpdateKeepsAllowance`, `test_F03_revokedVenueCannotPull` | F-03 | Deactivation revokes the allowance (the covered case); active updates leave it |
+| `test_F04_agentIndexStaleAfterSetAgent`, `test_F04_factoryIndexSpoofable` | F-04 | Index is stale after `setAgent`; a third party can add an entry |
+| `test_F05_venueSlotsNeverFreed` | F-05, F-22 | 9th venue reverts after a deactivation; loops stay bounded at 8 |
+| `test_F06_dirtySpenderWordIsBadApprove`, `test_F06_cleanSpenderWordStillApproves` | F-06 | Dirty spender word freezes with `BAD_APPROVE`; clean approve works |
+| `test_F07_transientSpikeRatchetsHwmThenFreezes` | F-07 | `poke` ratchets the HWM on a spike, then freezes when it unwinds |
+| `test_F08_valuerCanSpoofBreachReason` | F-08, F-24 | Valuer revert data produces `Breach("DRAWDOWN")` |
+| `test_F11_zeroLossBpsPlusRoundingBreaches_tenBpsDoesNot` | F-11 | With 0 bps, rounding trips `LOSS_PER_CALL`; with 10 bps the same deposits pass |
+| `test_F12_ownerExecuteTransferThenPokeFreezes` | F-12 | Raw transfer out then `poke` freezes; `unfreeze` rebases |
+| `test_F13_directTransferDoesNotRaiseHwm_pokeDoes`, `test_F13_unfundedHwmLeavesDrawdownFloorAtZero` | F-13 | Direct funding leaves the HWM stale until `poke` |
+| `test_F16_venueCannotReenterPoke`, `test_F16_venueCannotCallRunDirectly` | F-16 | A venue calling `poke` or `__run` mid-call fails with `Reentrancy` / `NotSelf` and the account is not frozen |
+| `test_F17_withdrawOnEmptyAccountDoesNotRevert` | F-17 | `navBefore == 0` path is safe |
+| `test_F18_venueCannotReenterExecute` | F-18 | Re-entering `execute` fails with `Reentrancy` |
+| `test_F19_venueCannotReenterDeposit`, `test_F19_venueCannotReenterWithdraw` | F-19 | A venue cannot reach `deposit` or `withdraw` |
+| `test_F20_zeroAgentCannotAct` | F-20 | A zero agent disables the agent; the owner can set one later |
+| `test_F21_zeroTargetIsPolicyBreach` | F-21 | Zero target is a `NOT_ALLOWED` breach |
+| `test_F23_expiryBoundary`, `test_expiry` (existing) | F-23 | Expiry is an exact `>=` boundary |
+| `test_F25_ownerExecuteFailureBubbles` | F-25 | A failing owner call reverts with `VenueCallFailed` |
+| `test_F28_nonPolicyBreachErrorIsNotAFreeze` | F-28, F-24 | A `Panic(0x11)` valuer revert is a plain revert, not a freeze |
+| `test_F29_setVenueRejectsCodelessActiveVenue`, `test_F29_codelessVenueCannotMakeExecuteReportSuccess` | F-29 | Codeless active venue rejected; deactivation allowed |
+| `test_regress_*` (5 tests in `OlympixFindings.t.sol`) | none | Regression for fixes already present in the starting code |
+| `MandateAccount.t.sol` (24 tests, 2 fuzz) | F-02, F-06, F-29 (regression) | Theft, limit, access-control and approve tests still pass after the fixes |
+
+No test covers F-09, F-10, F-14, F-15, F-26 or F-27 (design or style observations with no executable reproduction in the mocks).
 
 ## 4. Open items
 
-**F-02: Medium. `withdraw` can be blocked by a broken valuer.**
-Risk in plain terms: if any venue's valuer reverts (paused vault, upgraded contract), the normal `withdraw` reverts. Funds are not locked: the owner can still use `ownerExecute(usdc.transfer)` or swap in a working valuer.
-Decision needed. Either compute NAV with per-valuer `try/catch` in `withdraw` and define how the HWM scales when a valuer fails (for example, skip scaling and freeze), or keep the current behavior and document the workarounds.
+Every finding not marked Fixed is listed. "Open" items need your decision.
 
-**F-05: Low. Venue slots cannot be freed.**
-Risk in plain terms: after 8 venues the account cannot add more, and every stale valuer is still called on every NAV read. That adds gas and makes F-02 more likely.
-Decision needed: add a `removeVenue` that requires zero exposure and zero allowance, or deploy a new account when this limit is reached.
+**Open (decision needed)**
 
-**F-27: Informational. `owner` can never change.**
-Risk in plain terms: a lost owner key means the account can never be operated or withdrawn from again. It also blocks the planned "Safe as owner" step for existing accounts.
-Decision needed: make `owner` immutable (gas, matches today's behavior), or add a two-step `transferOwnership`/`acceptOwnership`.
+- **F-01, Medium: a broken valuer can block `withdraw`, `unfreeze` and `resetHighWaterMark`.** If any venue's valuer reverts (paused or upgraded vault), these three owner functions revert. Funds are not locked: `ownerExecute(usdc.transfer)` or swapping the valuer works. Decide: (a) value venues with a failure-tolerant read inside `withdraw` and define the HWM in that case (for example freeze and rebase later), or (b) keep as is and document the workarounds.
+- **F-03, Low: venue allowances outlive a freeze, a new agent or expiry.** An allowlisted venue can still pull USDC up to the allowance the agent granted, without the account's checks. Decide whether `freeze` and `setAgent` should revoke all venue allowances. Until then, deactivating a venue revokes its allowance.
+- **F-04, Low: the factory's agent index is not authoritative.** After `setAgent` it still lists the old agent, and anyone can list a mandate under any agent. It affects only leaderboards, not funds. Decide: add an account-to-factory sync, or rename and document it as "initial agent" and have indexers read `AgentSet` events.
+- **F-05, Low: venue slots are never freed.** After 8 venues the account cannot add more, and every old valuer is still called on every NAV read. Decide: add a removal function (needs zero exposure and zero allowance) or create a new account when full.
+- **F-27, Informational: `owner` can never change.** A lost owner key means no one can operate or withdraw. It also blocks a later move to a Safe. Decide: make it `immutable`, or add a two-step ownership transfer.
+- **Already-deployed instances.** Any account or factory deployed from the starting code runs the old bytecode and lacks the fixes for F-02, F-06 and F-29. Decide whether to redeploy. The JSON in `abi/` also needs regenerating (new `NotAContract` error); it was out of scope here.
 
-**Deployment of the fixes.**
-The on-chain MandateFactory and MandateAccount are the pre-fix build. F-01, F-03 and F-04 still apply to the live account.
-Decision needed: redeploy the factory and create a new mandate from the fixed code, or keep the live deployment. In the meantime, before deactivating a venue on the live account, run `ownerExecute(usdc, 0, approve(venue, 0))`.
+**Accepted risk (confirm you are comfortable)**
+
+- F-07 (spot-price spike ratchets the HWM), F-08 (valuer can fake a breach reason), F-09 (`convertToAssets` can overstate), F-10 (mask covers 8 static words), F-11 (use at least 1 bps), F-12 (`ownerExecute` skips HWM scaling), F-13 (fund through `deposit` or call `poke`), F-14 (return bomb costs only agent gas), F-15 (errors without context), F-20 (zero agent disables the agent), F-22 (valuer loops bounded at 8), F-23 (day-scale expiry), F-24 (assembly reviewed), F-25 (low-level calls required), F-26 (`__run` name kept).
+- Common risk in plain language: most of these depend on the owner allowlisting only trustworthy venues, valuers and selectors. None lets the agent take funds past the mandate limits.
+
+**False positive (no action)**
+
+- F-16, F-17, F-18, F-19, F-21 (Slither) and F-28 (review): each is blocked by the reentrancy guard, the self-call check, a policy check or an explicit return, and each has a test.
 
 ## 5. Audit Provenance
 
-| Field | Value |
-|---|---|
-| Reviewer | Claude (Anthropic, model `claude-opus-5-5`), run from a claude.ai session at the request of the repo owner. **Not run in Arc Studio.** |
-| Manual review | Line-by-line review of all 6 in-scope files at the Critical/High/Medium/Low level |
-| Static analysis | Slither 0.11.6, `slither . --filter-paths "lib/\|test/\|script/"`: 28 results before the fixes, 26 after (F-19 and F-21 resolved; F-28 raised by a re-run and resolved; the F-01 fix raised nothing new) |
-| Tests | Foundry forge 1.5.1-stable, `forge test`: 38/38 passing (24 existing + 14 new) |
-| Source | github.com/Makabeez/mandate @ `e689ddc` |
-| Scope excluded | `test/`, `script/`, `lib/`, `broadcast/`, `agent/`, `app/`, `aomi/` |
-| Date | 2026-12-07 |
+The Audit Provenance table exactly as the reviewers produced it. Round 1 reviewed the starting code, round 2 the code after the first fixes, round 3 the final code (after F-29).
+
+Round 1
+
+| Subagent | Dispatched | Files audited | Corpus rules cited |
+|---|---|---|---|
+| solidity-auditor | yes | 6 | insufficient-constructor-parameter-validation, residual-token-allowances-after-external-calls, custom-error-context-parameters |
+
+| Subagent | Dispatched | Files audited | Corpus rules cited |
+|---|---|---|---|
+| functional-auditor | yes | 9 | — |
+
+Round 2
+
+| Subagent | Dispatched | Files audited | Corpus rules cited |
+|---|---|---|---|
+| solidity-auditor | yes | 6 | residual-token-allowances-after-external-calls, incomplete-data-format-validation, missing-contract-address-validation-in-low-level-calls |
+
+| Subagent | Dispatched | Files audited | Corpus rules cited |
+|---|---|---|---|
+| functional-auditor | yes | 6 | — |
+
+Round 3
+
+| Subagent | Dispatched | Files audited | Corpus rules cited |
+|---|---|---|---|
+| solidity-auditor | yes | 6 | none |
+
+Static analysis and tests: Slither 0.11.6 run before and after the fixes (`slither . --filter-paths "lib/|test/|script/"`, 26 results both times, identical detectors); Foundry forge 1.7.1, `forge test`, 63/63 passing. Both reviewers were run with severity level max and target chain ARC-TESTNET (the default; no chain was named).

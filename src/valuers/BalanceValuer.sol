@@ -9,7 +9,11 @@ import {IERC20} from "../interfaces/IERC20.sol";
 contract BalanceValuer is IValuer {
     IERC20 public immutable receipt;
 
+    error NotAContract();
+
     constructor(address receipt_) {
+        // F-02: `receipt` is immutable; a codeless address would make every valuation revert, permanently.
+        if (receipt_.code.length == 0) revert NotAContract();
         receipt = IERC20(receipt_);
     }
 

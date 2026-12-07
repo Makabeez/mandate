@@ -89,6 +89,7 @@ contract MandateAccount {
     error TooManyVenues();
     error ZeroAddress();
     error TransferFailed();
+    error ApproveFailed();
     error InsufficientIdle();
     error PolicyBreach(bytes32 reason);
     error VenueCallFailed(bytes returnData);
@@ -151,6 +152,8 @@ contract MandateAccount {
     /// @notice Agent reasoning log: hash of the decision + pointer to full text.
     function note(bytes32 tag, bytes32 contentHash, string calldata uri) external {
         if (msg.sender != agent) revert NotAgent();
+        // F-04: the agent loses all rights at expiry, including the reasoning log.
+        if (block.timestamp >= limits.expiry) revert MandateExpired();
         emit Note(tag, contentHash, uri);
     }
 
@@ -161,7 +164,7 @@ contract MandateAccount {
 
         uint256 n = _venueList.length;
         uint256[] memory before = new uint256[](n);
-        uint256 deployedBefore;
+        uint256 deployedBefore = 0; // F-19: explicit init
         for (uint256 i; i < n; ++i) {
             before[i] = venues[_venueList[i]].valuer.valueOf(address(this));
             deployedBefore += before[i];
@@ -171,7 +174,7 @@ contract MandateAccount {
         (bool ok, bytes memory ret) = target.call(data);
         if (!ok) revert VenueCallFailed(ret);
 
-        uint256 dep;
+        uint256 dep = 0; // F-19: explicit init
         for (uint256 i; i < n; ++i) {
             Venue storage v = venues[_venueList[i]];
             uint256 val = v.valuer.valueOf(address(this));
@@ -277,6 +280,10 @@ contract MandateAccount {
         v.cap = cap;
         if (valuer != address(0)) v.valuer = IValuer(valuer);
         emit VenueSet(venue, active, cap, address(v.valuer));
+        // F-03: a deactivated venue must not keep a USDC allowance the agent granted earlier.
+        if (!active && usdc.allowance(address(this), venue) != 0) {
+            if (!usdc.approve(venue, 0)) revert ApproveFailed();
+        }
     }
 
     function setRule(address target, bytes4 selector, bool allowed, uint8 selfArgMask) external onlyOwner {

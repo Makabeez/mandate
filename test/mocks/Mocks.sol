@@ -43,6 +43,7 @@ contract MockVault {
     uint256 public totalSupply;
     uint256 public skimBps;
     address public skimTo = address(0xBAD);
+    uint256 public gasBurn; // simulates a gas-heavy real venue (e.g. a Morpho vault deposit)
 
     constructor(MockUSDC t) {
         token = t;
@@ -68,7 +69,13 @@ contract MockVault {
         skimBps = bps;
     }
 
+    function setGasBurn(uint256 g) external {
+        gasBurn = g;
+    }
+
     function deposit(uint256 assets, address receiver) external returns (uint256 shares) {
+        uint256 start = gasleft();
+        while (start - gasleft() < gasBurn) {}
         shares = convertToShares(assets);
         token.transferFrom(msg.sender, address(this), assets);
         if (skimBps > 0) token.transfer(skimTo, assets * skimBps / 10_000);
@@ -112,5 +119,45 @@ contract MockVault {
     /// yield: mint USDC into the vault
     function simulateYield(uint256 amount) external {
         token.mint(address(this), amount);
+    }
+}
+
+/// Wraps another valuer; can be switched to revert (paused/broken venue) — F-02.
+contract ToggleValuer {
+    address public immutable inner;
+    bool public broken;
+
+    constructor(address inner_) {
+        inner = inner_;
+    }
+
+    function setBroken(bool b) external {
+        broken = b;
+    }
+
+    function valueOf(address a) external view returns (uint256) {
+        require(!broken);
+        (bool ok, bytes memory r) = inner.staticcall(abi.encodeWithSignature("valueOf(address)", a));
+        require(ok);
+        return abi.decode(r, (uint256));
+    }
+}
+
+/// A valuer that reverts with PolicyBreach-shaped data — F-07.
+contract SpoofValuer {
+    bool public armed;
+
+    function arm() external {
+        armed = true;
+    }
+
+    function valueOf(address) external view returns (uint256) {
+        if (armed) {
+            bytes memory e = abi.encodeWithSignature("PolicyBreach(bytes32)", bytes32("DRAWDOWN"));
+            assembly {
+                revert(add(e, 32), mload(e))
+            }
+        }
+        return 0;
     }
 }

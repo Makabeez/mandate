@@ -14,7 +14,11 @@ contract MandateFactory {
 
     event MandateCreated(address indexed owner, address indexed agent, address mandate, MandateAccount.Limits limits);
 
+    error ZeroAddress();
+
     constructor(address usdc_) {
+        // F-21: a factory with no USDC would deploy only reverting creates.
+        if (usdc_ == address(0)) revert ZeroAddress();
         usdc = usdc_;
     }
 

@@ -12,6 +12,7 @@ agent-judge:
 	node agent/test/aomi-unit.mjs
 	node agent/test/bills-unit.mjs
 	node agent/test/circle-wallet.mjs
+	node agent/test/owners-unit.mjs
 	node agent/test/injection.mjs --fake > /dev/null
 
 # full local run (anvil + real contracts + agent process); needs `cd agent && npm install`

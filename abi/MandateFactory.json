@@ -210,5 +210,15 @@
    }
   ],
   "anonymous": false
+ },
+ {
+  "type": "error",
+  "name": "NotAContract",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "ZeroAddress",
+  "inputs": []
  }
 ]

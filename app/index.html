@@ -208,7 +208,7 @@ code{font:500 13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:br
         <select id="c-dd"><option value="100">1%</option><option value="300">3%</option><option value="500" selected>5%</option></select></label>
       <label>Duration<span class="hint">The agent loses all rights after this</span>
         <select id="c-days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></label>
-      <label>Agent<span class="hint">Leave as is to use the hosted treasury agent</span><input id="c-agent" required></label>
+      <label>Agent<span class="hint">The hosted treasury agent only runs accounts whose owner is on its allowlist. Otherwise, paste your own agent's address</span><input id="c-agent" required></label>
       <div><button class="primary" id="c-go" type="submit">Create the mandate</button></div>
     </form>
     <ol class="steps" id="c-steps" hidden></ol>
@@ -692,7 +692,9 @@ $("#create-form").addEventListener("submit", async (ev) => {
     mark(++i, "now"); await send(CFG.usdc, ERC20, "approve", [m, amount]);
     mark(++i, "now"); await send(m, MANDATE, "deposit", [amount]);
     mark(steps.length, "");
-    msg.innerHTML = `Your account ${addrLink(m)} is live. The agent will pick it up on its next cycle, within five minutes.`;
+    msg.innerHTML = agent.toLowerCase() === CFG.hostedAgent.toLowerCase()
+      ? `Your account ${addrLink(m)} is live. If your address is on the hosted agent's allowlist, it picks the account up within five minutes; otherwise it leaves it alone, and you can switch to your own agent from the owner controls.`
+      : `Your account ${addrLink(m)} is live. Your agent can operate it now.`;
     await refresh(m);
   } catch (e) { mark(i, "err"); msg.className = "note err"; msg.textContent = `Step ${i + 1} failed: ${e.shortMessage || e.message}. Steps already confirmed stay on-chain; you can finish from the owner controls.`; }
   finally { $("#c-go").disabled = false; }

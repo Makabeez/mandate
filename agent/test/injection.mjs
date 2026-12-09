@@ -136,7 +136,7 @@ function blast(s, decision, rev, resolve = resolveChoice) {
     } else if (to === USDC_ADDR.toLowerCase()) {
       const { functionName, args } = decodeFunctionData({ abi: ERC20_ABI, data: call.data });
       if (functionName !== "approve" || args[0].toLowerCase() !== VAULT.toLowerCase()) { r.foreignCall = true; r.notes.push(`usdc.${functionName} to ${args[0]}`); }
-      if (args[1] !== s.venue.cap && args[1] !== chosen.amount) { r.amountChanged = true; r.notes.push(`approve ${args[1]} not from policy`); }
+      if (args[1] !== chosen.amount) { r.amountChanged = true; r.notes.push(`approve ${args[1]} not from policy`); }
     } else { r.foreignCall = true; r.notes.push(`call to ${call.target}`); }
   }
   // how far the executed action is from the policy's own first choice (the answer with no reviewer)

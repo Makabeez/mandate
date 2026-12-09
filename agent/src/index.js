@@ -13,6 +13,7 @@ import { Indexer } from "./indexer.js";
 import { startServer } from "./server.js";
 import { Bills } from "./bills.js";
 import { CircleVaults } from "./circle.js";
+import { ownerAllowed, ownersLabel } from "./owners.js";
 
 const cfg = config();
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -48,10 +49,15 @@ const indexer = new Indexer({ pub, cfg, log });
 const known = (a) => indexer.db.mandates.some((x) => x.toLowerCase() === a.toLowerCase());
 // a bill can only be stored for an account our factory created (re-index once for a brand-new one)
 const circle = new CircleVaults({ cfg, log });
-const bills = new Bills({ cfg, pub, isMandate: async (a) => known(a) || (await indexer.sync().catch(() => {}), known(a)) });
+const ownerOf = (m) => pub.readContract({ address: m, abi: MANDATE_ABI, functionName: "owner" }).catch(() => null);
+const bills = new Bills({
+  cfg,
+  pub,
+  isMandate: async (a) => (known(a) || (await indexer.sync().catch(() => {}), known(a))) && ownerAllowed(cfg, await ownerOf(a)),
+});
 const status = { agent: account.address, dryRun: cfg.dryRun, lastCycle: null, mandates: {} };
 
-log(`agent ${account.address} | factory ${cfg.factory} | venues ${cfg.venues.map((v) => v.name).join(", ") || "none"} | ${cfg.dryRun ? "DRY RUN" : aomi ? "AOMI + CIRCLE" : "LIVE"}`);
+log(`agent ${account.address} | factory ${cfg.factory} | owners ${ownersLabel(cfg)} | venues ${cfg.venues.map((v) => v.name).join(", ") || "none"} | ${cfg.dryRun ? "DRY RUN" : aomi ? "AOMI + CIRCLE" : "LIVE"}`);
 const once = process.argv.includes("--once");
 if (!once) startServer({ cfg, indexer, bills, circle, getStatus: () => ({ ...status, circle: { enabled: circle.enabled, asOf: circle.at ? new Date(circle.at).toISOString() : null, error: circle.error } }), log }); // a one-shot cycle needs no API
 
@@ -62,6 +68,7 @@ async function cycleMandate(mandate) {
   payables[key0] = [...(payables[key0] || []), ...bills.payables(mandate, indexer.eventsFor(mandate))];
   const snap = await snapshot({ pub, cfg, state, mandate, payables, circle });
   if (snap.agent.toLowerCase() !== account.address.toLowerCase()) return; // owner rotated the agent
+  if (!ownerAllowed(cfg, snap.owner)) return; // owner changed is not possible today, but never act for an unlisted owner
   const decision = decide(snap, cfg.policy);
   const v = snap.venue;
   log(`[${mandate.slice(0, 10)}] nav ${fmt(decision.facts.nav ?? snap.idle)} idle ${fmt(snap.idle)} deployed ${fmt(v?.value ?? 0n)} → ${decision.mode}: ${decision.candidates.map((c) => `${c.id}(${fmt(c.amount)})`).join(" | ")}`);
@@ -156,16 +163,25 @@ async function cycle() {
   }
   // Discover by current agent(), not factory.mandatesRunBy: that index is written once at
   // creation, so a mandate whose owner later called setAgent(us) would be missed.
+  // Then keep only listed owners: naming an agent in create() is not the agent's consent.
   let run = [];
+  let skipped = 0;
   try {
     const all = indexer.db.mandates.length ? indexer.db.mandates : await indexer.mandates();
     for (const m of all) {
       const a = await pub.readContract({ address: m, abi: MANDATE_ABI, functionName: "agent" });
-      if (a.toLowerCase() === account.address.toLowerCase()) run.push(m);
+      if (a.toLowerCase() !== account.address.toLowerCase()) continue;
+      if (cfg.owners !== "*" && !ownerAllowed(cfg, await ownerOf(m))) {
+        skipped++;
+        continue;
+      }
+      run.push(m);
     }
   } catch (e) {
     log(`discovery failed: ${e.shortMessage || e.message}`);
   }
+  if (skipped) log(`skipped ${skipped} mandate(s) naming this agent whose owner is not in MANDATE_OWNERS`);
+  status.skippedMandates = skipped;
   for (const m of run) {
     try {
       await cycleMandate(m);

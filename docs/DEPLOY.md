@@ -53,6 +53,20 @@ For Arc testnet, use a testnet Circle session and `CIRCLE_CHAIN=ARC-TESTNET`. Ci
 policies are mainnet-only, so testnet proves the signing integration but not the independent policy
 gate.
 
+### Which mandates the agent serves
+
+`MANDATE_OWNERS` in `agent/.env` lists the owner addresses whose mandates the agent will run.
+Anyone can create a mandate that names your agent, and the factory index does not record the
+agent's consent, so the agent checks each mandate's `owner()` as well as its `agent()`.
+
+```bash
+MANDATE_OWNERS=0xYourOwnerAddress            # one or more, comma-separated
+# MANDATE_OWNERS=*                           # public hosted agent: serves anyone, pays gas for all
+```
+
+If it is unset, the agent serves nobody and says so in its startup line. Mandates that name the agent
+but have an unlisted owner are counted in the log (`skipped N mandate(s)`) and left alone.
+
 ### Local keystore
 
 ```bash

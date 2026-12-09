@@ -49,6 +49,11 @@
  },
  {
   "type": "error",
+  "name": "NotAContract",
+  "inputs": []
+ },
+ {
+  "type": "error",
   "name": "WrongAsset",
   "inputs": []
  }

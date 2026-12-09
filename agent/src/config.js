@@ -42,6 +42,13 @@ export function config() {
       const [address, ...name] = x.split(":");
       return { address: address.toLowerCase(), name: name.join(":") || address.slice(0, 10) };
     });
+  // Owners whose mandates this agent serves (Olympix BugPoCer 5.2.1): anyone can create a mandate
+  // naming any agent, so the factory index is not consent. "*" = public hosted agent (serves every
+  // owner and accepts the gas cost of mandates it did not ask for). Unset = serve nobody.
+  const ownersRaw = (e.MANDATE_OWNERS || "").trim();
+  const owners = ownersRaw === "*" ? "*" : ownersRaw.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+  for (const o of owners === "*" ? [] : owners)
+    if (!/^0x[0-9a-f]{40}$/.test(o)) throw new Error(`MANDATE_OWNERS: ${o} is not an address`);
   const aomiEnabled = Boolean(e.AOMI_TASK_ENDPOINT);
   const chainId = num(e.CHAIN_ID, 5042);
   if (aomiEnabled && chainId !== 5042002) throw new Error("Aomi Execution Kit is Arc Testnet-only");
@@ -49,6 +56,7 @@ export function config() {
     rpcUrl: req("ARC_RPC_URL"),
     chainId,
     factory: req("FACTORY"),
+    owners,
     usdc: e.USDC || "0x3600000000000000000000000000000000000000",
     venues,
     signer: (e.AGENT_SIGNER || "local").toLowerCase(),

@@ -13,9 +13,10 @@ export function planCalls(cfg, snap, action) {
     case "SWEEP_IN": {
       const deposit = { label: "deposit", target: v, data: encodeFunctionData({ abi: ERC4626_ABI, functionName: "deposit", args: [action.amount, m] }) };
       if ((snap.venue.allowance ?? 0n) >= action.amount) return [deposit];
-      // the mandate allows approvals up to the venue cap: approve that once, not per deposit
-      const amt = snap.venue.cap >= action.amount ? snap.venue.cap : action.amount;
-      return [{ label: "approve", target: cfg.usdc, data: encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [v, amt] }) }, deposit];
+      // Approve exactly this deposit. The mandate revokes whatever a venue call leaves unused
+      // (Olympix BugPoCer 5.1.3), so a larger approval would not carry over anyway, and an exact
+      // one leaves the venue nothing to pull between the approve and the deposit beyond this amount.
+      return [{ label: "approve", target: cfg.usdc, data: encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [v, action.amount] }) }, deposit];
     }
     case "SWEEP_OUT":
       return [{ label: "withdraw", target: v, data: encodeFunctionData({ abi: ERC4626_ABI, functionName: "withdraw", args: [action.amount, m, m] }) }];

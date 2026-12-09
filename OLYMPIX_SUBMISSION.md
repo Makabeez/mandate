@@ -1,5 +1,7 @@
 # Mandate: Olympix pre-audit review
 
+> **Note (2026-12-09).** This file describes commit `776d990`, the one Olympix scanned. Later changes, including fixes for findings listed here as Open, are in `OLYMPIX_RESPONSE.md`.
+
 ## 1. Summary
 
 | Field | Value |

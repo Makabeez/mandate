@@ -123,20 +123,20 @@ contract ReviewFindingsTest is Test {
         assertEq(bv.valueOf(attacker), 7 * ONE);
     }
 
-    // ── F-03 (Open): venue allowances outlive freeze, agent change and expiry ──
-    function test_F03_allowanceSurvivesFreezeAgentChangeAndExpiry() public {
+    // ── F-03 (Fixed after the Olympix scan, O-03): a freeze or an agent change revokes venue allowances ──
+    function test_F03_allowanceRevokedOnFreezeAndAgentChange() public {
         assertTrue(_approve(address(vault), 500 * ONE));
         vm.startPrank(owner);
         m.freeze();
         m.setAgent(attacker);
         vm.stopPrank();
         vm.warp(block.timestamp + 31 days);
-        assertEq(usdc.allowance(address(m), address(vault)), 500 * ONE, "allowance not revoked");
-        // an allowlisted venue can still pull without any pre/post check
+        assertEq(usdc.allowance(address(m), address(vault)), 0, "allowance revoked");
+        // the venue can no longer pull anything
         vm.prank(address(vault));
-        usdc.transferFrom(address(m), attacker, 500 * ONE);
-        assertEq(usdc.balanceOf(attacker), 500 * ONE);
-        assertEq(m.nav(), 500 * ONE);
+        vm.expectRevert();
+        usdc.transferFrom(address(m), attacker, 1);
+        assertEq(m.nav(), 1_000 * ONE);
     }
 
     // ── F-04 (Open): the factory's agent index goes stale after setAgent ──
@@ -249,21 +249,15 @@ contract ReviewFindingsTest is Test {
     }
 
     function test_F16_venueCannotCallRunDirectly() public {
-        _reenter(
-            abi.encodeCall(m.__run, (address(vault), "")), abi.encodeWithSelector(MandateAccount.NotSelf.selector)
-        );
+        _reenter(abi.encodeCall(m.__run, (address(vault), "")), abi.encodeWithSelector(MandateAccount.NotSelf.selector));
     }
 
     function test_F19_venueCannotReenterDeposit() public {
-        _reenter(
-            abi.encodeCall(m.deposit, (1)), abi.encodeWithSelector(MandateAccount.NotOwner.selector)
-        );
+        _reenter(abi.encodeCall(m.deposit, (1)), abi.encodeWithSelector(MandateAccount.NotOwner.selector));
     }
 
     function test_F19_venueCannotReenterWithdraw() public {
-        _reenter(
-            abi.encodeCall(m.withdraw, (1, attacker)), abi.encodeWithSelector(MandateAccount.NotOwner.selector)
-        );
+        _reenter(abi.encodeCall(m.withdraw, (1, attacker)), abi.encodeWithSelector(MandateAccount.NotOwner.selector));
     }
 
     // ── F-17 (False positive): the `navBefore == 0` branch only prevents division by zero ──
@@ -315,7 +309,9 @@ contract ReviewFindingsTest is Test {
                 MandateAccount.VenueCallFailed.selector, abi.encodeWithSignature("Error(string)", "owner")
             )
         );
-        m.ownerExecute(address(vault), 0, abi.encodeWithSignature("redeem(uint256,address,address)", 1, owner, attacker));
+        m.ownerExecute(
+            address(vault), 0, abi.encodeWithSignature("redeem(uint256,address,address)", 1, owner, attacker)
+        );
     }
 
     // ── F-28 (False positive): a 36-byte revert that is not PolicyBreach never reads as a breach ──

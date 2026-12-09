@@ -125,8 +125,8 @@ contract OlympixFindingsTest is Test {
         assertTrue(m.frozen());
     }
 
-    // ── F-01 (Open): withdraw depends on every valuer; workarounds exist ──
-    function test_F01_brokenValuerBlocksWithdraw_workaroundsWork() public {
+    // ── F-01 (Fixed after the Olympix scan, O-02): a broken valuer no longer blocks withdraw ──
+    function test_F01_brokenValuerNoLongerBlocksWithdraw() public {
         address otherValuer = address(new ERC4626Valuer(address(other), address(usdc)));
         ToggleValuer tv = new ToggleValuer(otherValuer);
         vm.prank(owner);
@@ -134,20 +134,21 @@ contract OlympixFindingsTest is Test {
         tv.setBroken(true);
 
         vm.prank(owner);
-        vm.expectRevert();
         m.withdraw(100 * ONE, owner);
+        assertEq(usdc.balanceOf(owner), 100 * ONE);
+        assertEq(m.highWaterMark(), 1_000 * ONE, "mark left as is while NAV is unreadable");
 
-        // workaround 1: raw USDC transfer through the escape hatch
+        // the escape hatch still works too
         vm.prank(owner);
         m.ownerExecute(address(usdc), 0, abi.encodeWithSelector(usdc.transfer.selector, owner, 100 * ONE));
-        assertEq(usdc.balanceOf(owner), 100 * ONE);
+        assertEq(usdc.balanceOf(owner), 200 * ONE);
 
-        // workaround 2: swap in a working valuer, then withdraw normally
+        // once the valuer is replaced the owner rebases the mark
         vm.startPrank(owner);
         m.setVenue(address(other), false, 0, address(new ToggleValuer(otherValuer)));
-        m.withdraw(100 * ONE, owner);
+        m.resetHighWaterMark();
         vm.stopPrank();
-        assertEq(usdc.balanceOf(owner), 200 * ONE);
+        assertEq(m.highWaterMark(), 800 * ONE);
     }
 
     // ── F-03 (Open; deactivation case mitigated): deactivating a venue revokes its USDC allowance ──

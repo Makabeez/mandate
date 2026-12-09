@@ -21,6 +21,8 @@ contract MandateAccount {
     // ─────────────────────────────── constants ───────────────────────────────
     uint256 internal constant BPS = 10_000;
     uint256 public constant MAX_VENUES = 8;
+    /// @dev Gas given to each valuer when `withdraw` reads NAV, so one valuer cannot use up the whole call.
+    uint256 public constant VALUER_GAS = 1_000_000;
 
     bytes32 public constant R_NOT_ALLOWED = "NOT_ALLOWED"; // target/selector not allowlisted
     bytes32 public constant R_BAD_ARG = "BAD_ARG"; // a guarded arg != this account
@@ -36,7 +38,7 @@ contract MandateAccount {
     struct Limits {
         uint128 maxDeployed; // max total USDC value held at venues (6 dec)
         uint16 maxDrawdownBps; // max NAV drop vs high-water mark
-        uint16 maxLossPerCallBps; // max NAV drop inside a single agent call
+        uint16 maxLossPerCallBps; // max NAV drop inside a single agent call (use >= 1: at 0, vault share rounding counts as a loss)
         uint64 expiry; // agent loses all rights at this timestamp
     }
 
@@ -77,6 +79,7 @@ contract MandateAccount {
     event Note(bytes32 indexed tag, bytes32 contentHash, string uri);
     event Deposited(uint256 amount, uint256 highWaterMark);
     event Withdrawn(address indexed to, uint256 amount, uint256 highWaterMark);
+    event HwmRescaleSkipped(uint256 amount);
     event AgentSet(address indexed agent);
     event LimitsSet(Limits limits);
     event VenueSet(address indexed venue, bool active, uint128 cap, address valuer);
@@ -178,9 +181,14 @@ contract MandateAccount {
             deployedBefore += before[i];
         }
         navBefore = usdc.balanceOf(address(this)) + deployedBefore;
+        // Record the live pre-call NAV as the peak, so this call's loss is measured from it
+        // even when yield or direct funding was never checkpointed with poke().
+        if (navBefore > highWaterMark) highWaterMark = navBefore;
 
         (bool ok, bytes memory ret) = target.call(data);
         if (!ok) revert VenueCallFailed(ret);
+        // A venue call must not leave a USDC allowance behind: what the venue did not pull is revoked.
+        if (target != address(usdc)) _revoke(target);
 
         uint256 dep = 0;
         for (uint256 i; i < n; ++i) {
@@ -211,6 +219,8 @@ contract MandateAccount {
         } else if (nav_ > highWaterMark) {
             highWaterMark = nav_;
         }
+        // after expiry the agent has no rights left, so no venue may keep an allowance it granted
+        if (block.timestamp >= limits.expiry) _revokeAll();
         emit Checkpoint(nav_, highWaterMark, dep);
     }
 
@@ -222,14 +232,24 @@ contract MandateAccount {
         emit Deposited(amount, highWaterMark);
     }
 
-    /// @notice Always available, even when frozen or expired.
+    /// @notice Always available, even when frozen or expired, and even when a venue's valuer
+    ///         reverts, runs out of gas or returns bad data. In that case NAV cannot be read,
+    ///         so the high-water mark is left as it is (the stricter choice) and
+    ///         `HwmRescaleSkipped` is emitted; the owner rebases it later with
+    ///         `resetHighWaterMark` or `unfreeze` once the valuer is replaced.
     function withdraw(uint256 amount, address to) external onlyOwner nonReentrant {
         if (to == address(0)) revert ZeroAddress();
         if (usdc.balanceOf(address(this)) < amount) revert InsufficientIdle();
-        (uint256 navBefore,) = _navAndDeployed();
+        (bool navOk, uint256 navBefore) = _tryNav();
         if (!usdc.transfer(to, amount)) revert TransferFailed();
-        // scale HWM so a withdrawal is never mistaken for a loss
-        highWaterMark = navBefore == 0 ? 0 : (highWaterMark * (navBefore - amount)) / navBefore;
+        if (navOk) {
+            // record the live NAV as the peak first, then scale so a withdrawal is never mistaken for a loss
+            uint256 mark = highWaterMark;
+            if (navBefore > mark) mark = navBefore;
+            highWaterMark = navBefore == 0 ? 0 : (mark * (navBefore - amount)) / navBefore;
+        } else {
+            emit HwmRescaleSkipped(amount);
+        }
         emit Withdrawn(to, amount, highWaterMark);
     }
 
@@ -250,6 +270,7 @@ contract MandateAccount {
         if (!frozen) {
             frozen = true;
             emit Frozen(R_OWNER);
+            _revokeAll();
         }
     }
 
@@ -267,9 +288,11 @@ contract MandateAccount {
         emit Checkpoint(nav_, nav_, dep);
     }
 
+    /// @notice Changing the agent revokes every USDC allowance the previous agent granted.
     function setAgent(address agent_) external onlyOwner {
         agent = agent_;
         emit AgentSet(agent_);
+        _revokeAll();
     }
 
     function setLimits(Limits calldata l) external onlyOwner {
@@ -293,8 +316,10 @@ contract MandateAccount {
         v.cap = cap;
         if (valuer != address(0)) v.valuer = IValuer(valuer);
         emit VenueSet(venue, active, cap, address(v.valuer));
-        // (partial mitigation for F-03) a deactivated venue must not keep a USDC allowance the agent granted earlier.
-        if (!active && usdc.allowance(address(this), venue) != 0) {
+        // A venue must never hold a USDC allowance above what the owner allows now:
+        // revoke it when the venue is deactivated or when it is larger than the new cap.
+        uint256 allowance_ = usdc.allowance(address(this), venue);
+        if (allowance_ != 0 && (!active || allowance_ > cap)) {
             if (!usdc.approve(venue, 0)) revert ApproveFailed();
         }
     }
@@ -361,6 +386,50 @@ contract MandateAccount {
         nav_ = usdc.balanceOf(address(this)) + deployed_;
     }
 
+    /// @dev NAV read that cannot revert: false when any valuer reverts, runs past VALUER_GAS,
+    ///      returns less than one word, or the sum overflows.
+    function _tryNav() internal view returns (bool ok, uint256 nav_) {
+        uint256 n = _venueList.length;
+        uint256 dep = 0;
+        bytes memory cd = abi.encodeCall(IValuer.valueOf, (address(this)));
+        for (uint256 i; i < n; ++i) {
+            address valuer = address(venues[_venueList[i]].valuer);
+            bool success;
+            uint256 size;
+            uint256 val;
+            assembly ("memory-safe") {
+                success := staticcall(VALUER_GAS, valuer, add(cd, 32), mload(cd), 0, 32)
+                size := returndatasize()
+                val := mload(0)
+            }
+            if (!success || size < 32) return (false, 0);
+            unchecked {
+                uint256 sum = dep + val;
+                if (sum < dep) return (false, 0);
+                dep = sum;
+            }
+        }
+        uint256 idle = usdc.balanceOf(address(this));
+        unchecked {
+            nav_ = idle + dep;
+            if (nav_ < dep) return (false, 0);
+        }
+        ok = true;
+    }
+
+    function _revoke(address venue) internal {
+        if (usdc.allowance(address(this), venue) != 0) {
+            if (!usdc.approve(venue, 0)) revert ApproveFailed();
+        }
+    }
+
+    function _revokeAll() internal {
+        uint256 n = _venueList.length;
+        for (uint256 i; i < n; ++i) {
+            _revoke(_venueList[i]);
+        }
+    }
+
     function _drawdownBreached(uint256 nav_) internal view returns (bool) {
         return nav_ * BPS < highWaterMark * (BPS - limits.maxDrawdownBps);
     }
@@ -369,6 +438,8 @@ contract MandateAccount {
         frozen = true;
         emit Breach(reason, target, sel);
         emit Frozen(reason);
+        // a frozen account must not leave any venue able to pull USDC
+        _revokeAll();
     }
 
     function _policyReason(bytes memory err) internal pure returns (bytes32 reason) {

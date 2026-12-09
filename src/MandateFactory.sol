@@ -25,8 +25,14 @@ contract MandateFactory {
         usdc = usdc_;
     }
 
+    /// @notice Deploys a MandateAccount owned by the caller.
+    /// @dev Uses CREATE2 with a salt taken from the caller and the caller's own mandate count,
+    ///      and `msg.sender` is also a constructor argument. The address therefore depends only
+    ///      on the caller's own inputs: nobody else can deploy to it first, so a transaction
+    ///      built against a simulated address (e.g. a USDC approve) cannot be redirected.
     function create(address agent, MandateAccount.Limits calldata limits) external returns (address m) {
-        m = address(new MandateAccount(usdc, msg.sender, agent, limits));
+        bytes32 salt = keccak256(abi.encode(msg.sender, _byOwner[msg.sender].length));
+        m = address(new MandateAccount{salt: salt}(usdc, msg.sender, agent, limits));
         allMandates.push(m);
         _byOwner[msg.sender].push(m);
         _byAgent[agent].push(m);
@@ -42,6 +48,9 @@ contract MandateFactory {
         return _byOwner[owner];
     }
 
+    /// @notice Mandates created with `agent` as their first agent. This is a creation-time index:
+    ///         anyone can name any agent, and it is not updated by `MandateAccount.setAgent`.
+    ///         Treat it as a hint and confirm with `MandateAccount.agent()` and the owner.
     function mandatesRunBy(address agent) external view returns (address[] memory) {
         return _byAgent[agent];
     }

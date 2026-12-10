@@ -13,13 +13,13 @@ A company can't hand its treasury to an AI agent, because the agent's limits liv
 | Live dashboard | https://mandate-three-pi.vercel.app |
 | Repo | https://github.com/Makabeez/mandate |
 | Agent API / decision records | https://mandate.baserep.xyz/api/health |
-| Factory (Arc mainnet) | `0xb3F362850E04aD6e9147698Cc1EdbcB8891f307e` |
-| First mandate (Arc mainnet) | `0xEa08f2195ae9f29079a4cb6aFB05238949576d57` |
+| Factory (Arc mainnet) | `0x262D400CF1608f5C5F280fdFFe54b2c50F1c0387` (v2, Dec 10, post-review; v1 `0xb3F3…307e` retired) |
+| Live mandate (Arc mainnet) | `0xe2F10cC0D1A12764Df0fC29BFB5ac791c442a622` (v1 mandate `0xEa08…6d57`, expired and emptied) |
 | Reproduce in one command | `make judge-demo` (no wallet, no RPC, no key, under 60s) |
 | Video (96s) | https://youtu.be/haSBhd5yaK0 : the live dashboard, Circle's flag on the vault, a decision record checked against its on-chain hash, the blocked attack decoded on the Arc explorer, the agent's own withdrawal, the test results |
 | Agent's signer | Circle Agent Wallet `0xbA2fBb82…E5cB`, locked by a Circle contract allowlist to the mandate account; policy changes need an email code. Live since Oct 9 |
 | Standalone kit (Arc OSS) | https://github.com/Makabeez/mandate-kit : the contracts as deployed, client helpers (build, preflight, send, read the outcome), the Circle Agent Wallet signer, `make demo` on anvil |
-| Contracts verified | All four (factory, mandate, both price readers) on the Arc explorer, via Sourcify, exact match: the breach tx's log decodes as `Breach(reason, target, selector)` |
+| Contracts verified | v1: all four (factory, mandate, both price readers); v2: factory, mandate and price reader, on the Arc explorer, via Sourcify, exact match: the breach tx's log decodes as `Breach(reason, target, selector)` |
 
 ## What happens in a cycle
 

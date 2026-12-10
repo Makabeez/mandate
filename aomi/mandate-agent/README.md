@@ -10,7 +10,7 @@ The app exposes five tools:
 - `mandate_decision`
 - `mandate_events`
 
-The live reference account is `0xEa08f2195ae9f29079a4cb6aFB05238949576d57` on Arc mainnet.
+The live reference account is `0xe2F10cC0D1A12764Df0fC29BFB5ac791c442a622` on Arc mainnet (v2; the v1 account `0xEa08…6d57` is retired).
 
 ## Deploy it under your Aomi account
 
@@ -29,7 +29,7 @@ The live reference account is `0xEa08f2195ae9f29079a4cb6aFB05238949576d57` on Ar
 7. Open the App preview and run this acceptance prompt:
 
    ```text
-   Audit Mandate account 0xEa08f2195ae9f29079a4cb6aFB05238949576d57.
+   Audit Mandate account 0xe2F10cC0D1A12764Df0fC29BFB5ac791c442a622.
    Report its current mode and freeze state, then find the newest successful
    decision and verify its transaction against the matching Arc event.
    ```

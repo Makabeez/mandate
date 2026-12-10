@@ -232,14 +232,14 @@ const CFG = {
   rpc: "https://rpc.mainnet.arc.io",
   api: new URLSearchParams(location.search).get("api") || "https://mandate.baserep.xyz",
   explorer: "https://explorer.arc.io",
-  factory: "0xb3F362850E04aD6e9147698Cc1EdbcB8891f307e",
-  featured: "0xEa08f2195ae9f29079a4cb6aFB05238949576d57",
+  factory: "0x262D400CF1608f5C5F280fdFFe54b2c50F1c0387", // v2, deployed Dec 10 after the Olympix review (v1 0xb3F3…307e retired)
+  featured: "0xe2F10cC0D1A12764Df0fC29BFB5ac791c442a622",
   usdc: "0x3600000000000000000000000000000000000000",
   // venue for NEW mandates: the Steakhouse Prime USDC vault Circle's Earn Kit lists with no warnings
   // (Circle-guarded, ~160k USDC available on Oct 8); Galaxy USDC was fully lent out on Oct 1 and again on Oct 8
   vault: "0xbeef0016cb2Fd5C352ea7CA08a9f54739DFa7298",
   vaultName: "Steakhouse Prime USDC (Morpho)",
-  valuer: "0xdeCBf0E1E61F47651d10EC723750D727892FC960",
+  valuer: "0x55c7185A6ca93b66a7dF371Ea4b3dcbf40da595B",
   // every venue the dashboard can name (existing mandates keep the venue they were created with)
   venueNames: {
     "0x8e357432cc12ff425c36432f312968aeb16112af": "Galaxy USDC (Morpho)",
@@ -247,7 +247,7 @@ const CFG = {
     "0xbeef0007d5a04246f5382957035df34f7e82102e": "Steakhouse Prime USDC 0xbeef0007 (Morpho)",
   },
   hostedAgent: "0xbA2fBb8291B3282298856905C99A8E5f8B4EE5CB", // Circle Agent Wallet, since Oct 9 (was 0x4528…fB28, a local key)
-  fromBlock: 23603500n,
+  fromBlock: 35537319n,
 };
 // local testing: ?rpc=…&chain=…&factory=…&featured=…&vault=…&usdc=…&valuer=…&from=…
 { const q = new URLSearchParams(location.search);

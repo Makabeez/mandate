@@ -48,7 +48,25 @@ Tests: new `test/BugPoCerFindings.t.sol` (26 tests) and `test/MutationGaps.t.sol
 
 ### Deployment
 
-The contracts live on Arc mainnet are still the build from commit `e689ddc`, from before any review. I will redeploy the factory and create a new mandate from the final commit of this branch.
+**Update, 2026-12-10: redeployed.** Built from commit `0157059` of this branch (the contracts are identical to `96d0f14`; that commit only adds the agent's owner filter).
+
+| Contract | Arc mainnet |
+|---|---|
+| MandateFactory (v2) | `0x262D400CF1608f5C5F280fdFFe54b2c50F1c0387` |
+| MandateAccount (v2, live, 5 USDC) | `0xe2F10cC0D1A12764Df0fC29BFB5ac791c442a622` |
+| ERC4626Valuer (Steakhouse Prime USDC) | `0x55c7185A6ca93b66a7dF371Ea4b3dcbf40da595B` |
+
+The v1 contracts (factory `0xb3F3…307e`, mandate `0xEa08…6d57`) are retired: the mandate had expired on Oct 30, and its balance was withdrawn to the owner on Dec 10.
+
+First live run of the fixed code (Dec 10, 23:02 UTC). The agent, signing through its Circle Agent Wallet, swept 4.5 USDC into Steakhouse Prime through `execute`:
+
+| Step | Transaction |
+|---|---|
+| approve (exact 4.5 USDC, through `execute`) | `0x69d6ea98250ec6c93c609d9fc57f9e7cddba5017b948bae65c018688c19e868f` |
+| deposit | `0x40af2bc62e1a02959a538a0a239d9d2c4bb3714c485a829d816c4cfe4ee56357` |
+| decision note | `0xdd54b1b15890e95899ae972eabe161430c2b29cf64e0491e859fc82f2137d4d0` |
+
+State after the run: USDC allowance from the mandate to the vault is `0` (O-03 revoke after the venue call), idle 0.5 USDC, NAV and high-water mark both 5.000000 USDC.
 
 ## 2. BugPoCer findings
 

@@ -72,7 +72,7 @@ but have an unlisted owner are counted in the log (`skipped N mandate(s)`) and l
 ```bash
 cd /mnt/c/Github/mandate && git pull
 cd agent && npm install
-cp .env.example .env            # defaults already point at the live factory, Galaxy USDC and explorer
+cp .env.example .env            # defaults already point at the live factory, its vaults and the explorer
 cp payables.example.json payables.json   # edit: real upcoming payments for the mandate
 
 # keystore password, never typed on the command line
@@ -82,8 +82,8 @@ read -rsp "mandate-agent keystore password: " PW && printf '%s' "$PW" > ~/.manda
 DRY_RUN=true node src/index.js --once
 ```
 
-Read the dry-run line for the live mandate. With 5 USDC fully deployed and no payables, expect a
-discretionary `sweep_out` of 0.50 USDC (restoring the 10% idle reserve). Then go live:
+Read the dry-run line for the live mandate. With 5 USDC idle and no payables, expect a `sweep_in`
+of about 4.50 USDC into the vault (keeping the 10% idle reserve). Then go live:
 
 ```bash
 node src/index.js --once        # one real cycle: action, note(), poke()

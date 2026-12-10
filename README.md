@@ -161,16 +161,26 @@ FACTORY=0x... AGENT=0x... VAULT=0x... \
 
 Demo (96s): https://youtu.be/haSBhd5yaK0. All contracts below are verified on the Arc explorer (Sourcify, exact match).
 
+**v2 (live).** Deployed Dec 10, 2026 from the `olympix-review`/`olympix-response` branches, after two review rounds and the Olympix pre-audit scan; see [`OLYMPIX_RESPONSE.md`](OLYMPIX_RESPONSE.md).
+
+| Contract | Arc mainnet |
+|---|---|
+| MandateFactory | `0x262D400CF1608f5C5F280fdFFe54b2c50F1c0387` |
+| MandateAccount (live mandate) | `0xe2F10cC0D1A12764Df0fC29BFB5ac791c442a622` |
+| ERC4626Valuer (Steakhouse Prime USDC) | `0x55c7185A6ca93b66a7dF371Ea4b3dcbf40da595B` |
+| Venue: Steakhouse Prime USDC (Morpho) | `0xbeef0016cb2Fd5C352ea7CA08a9f54739DFa7298` |
+
+**v1 (retired).** The pre-review build, deployed Sep 30, 2026. Its mandate expired on Oct 30 and was emptied on Dec 10; the live-proof transactions below are from it.
+
 | Contract | Arc mainnet |
 |---|---|
 | MandateFactory | `0xb3F362850E04aD6e9147698Cc1EdbcB8891f307e` |
-| MandateAccount (first live mandate) | `0xEa08f2195ae9f29079a4cb6aFB05238949576d57` |
+| MandateAccount | `0xEa08f2195ae9f29079a4cb6aFB05238949576d57` |
 | ERC4626Valuer (Galaxy USDC) | `0xd4e895ACf808bB215b6DE8eC84F4b9f974fd0b61` |
 | Venue: Galaxy USDC (Morpho) | `0x8E357432CC12ff425c36432F312968aEb16112AF` |
-| Venue for new mandates: Steakhouse Prime USDC (Morpho) | `0xbeef0016cb2Fd5C352ea7CA08a9f54739DFa7298` |
-| ERC4626Valuer (that vault) | `0xdeCBf0E1E61F47651d10EC723750D727892FC960` |
+| ERC4626Valuer (Steakhouse Prime USDC) | `0xdeCBf0E1E61F47651d10EC723750D727892FC960` |
 
-New mandates use the Steakhouse Prime USDC vault that Circle's Earn Kit lists with no warnings (Circle-guarded, about 160k USDC available on Oct 8). Galaxy USDC was fully lent out on Oct 1 and again on Oct 8. An earlier choice, `0xbeef0007` (valuer `0x7c98…627f`), is flagged `not_whitelisted` by Circle and no mandate uses it.
+Mandates use the Steakhouse Prime USDC vault that Circle's Earn Kit lists with no warnings (Circle-guarded, about 160k USDC available on Oct 8). Galaxy USDC was fully lent out on Oct 1 and again on Oct 8. An earlier choice, `0xbeef0007` (valuer `0x7c98…627f`), is flagged `not_whitelisted` by Circle and no mandate uses it.
 
 ### Circle's view of every vault
 
@@ -180,7 +190,7 @@ The agent reads Circle's Earn Kit (`@circle-fin/earn-kit`, App Kit SDK) for each
 
 The owner adds a bill (payee, amount, due date) by signing a plain-text message with the owner wallet; the agent's API checks the signature against `owner()` on-chain, so nobody else can add or remove one. Open bills feed the agent's payables: it keeps their cash idle and pulls it out of the vault when one is due within 24h. The owner pays from the dashboard (`withdraw(amount, payee)`, pulling any shortfall out of the vault first), and the bill settles itself when that payment appears on-chain. The agent never pays anyone: the contract only lets it move funds between the account and the vault.
 
-### Live proof (Arc mainnet)
+### Live proof (Arc mainnet, v1)
 
 | Step | Signer | Result | Tx |
 |---|---|---|---|
@@ -193,8 +203,8 @@ The owner adds a bill (payee, amount, due date) by signing a plain-text message 
 
 ## Security Notes
 
-- Unaudited v0. Keep amounts small.
-- Valuers are trusted and set by the owner only; a reverting valuer blocks `nav()`. Replace it via `setVenue`.
+- Not audited. The contracts went through a manual review (Slither + Foundry), an Arc Studio max-level scan and an Olympix pre-audit scan with mutation testing; every finding and its status is in [`OLYMPIX_RESPONSE.md`](OLYMPIX_RESPONSE.md). Keep amounts small.
+- Valuers are trusted and set by the owner only. A reverting valuer blocks `nav()`, `poke()` and the agent, but never `withdraw()`. Replace it via `setVenue`.
 - Only allowlist deposit/withdraw/redeem-style functions. The loss-per-call check is defense in depth, not a license to allowlist arbitrary selectors.
 - `ownerExecute` is unrestricted by design: it's the owner's account.
 

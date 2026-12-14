@@ -11,7 +11,7 @@
 
 ![Solidity](https://img.shields.io/badge/Solidity-0.8.30-363636?logo=solidity)
 ![Foundry](https://img.shields.io/badge/Foundry-tested-orange)
-![Tests](https://img.shields.io/badge/tests-23%20%2B%2011%20scenarios-brightgreen)
+![Tests](https://img.shields.io/badge/tests-121%20%2B%2018%20scenarios-brightgreen)
 ![Morpho](https://img.shields.io/badge/venue-Morpho%20ERC--4626-2470FF)
 
 </div>
@@ -26,7 +26,7 @@
 
 ```bash
 git clone https://github.com/Makabeez/mandate && cd mandate
-make judge-demo     # no wallet, no RPC, no API key: 24 contract tests + 18 agent decision scenarios + 17 bill checks + a prompt-injection test
+make judge-demo     # no wallet, no RPC, no API key: 121 contract tests + 18 agent decision scenarios + 17 bill checks + a prompt-injection test
 ```
 
 For the full loop on a local chain (real contracts, the real agent process, a stub reviewer): `cd agent && npm install && cd .. && make e2e`. For the owner's bill flow (sign a bill, the agent raises cash, the owner pays, the bill settles, forged and replayed bills refused): `make e2e-bills`.
@@ -146,7 +146,7 @@ try this.__run(target, data) returns (uint256 navBefore, uint256 navAfter) {
 
 ```bash
 forge install foundry-rs/forge-std
-forge test -vv          # 23 tests incl. fuzzing: in-policy never freezes, foreign receiver always blocked
+forge test -vv          # 121 tests incl. fuzzing: in-policy never freezes, foreign receiver always blocked
 ```
 
 ## Deployment
